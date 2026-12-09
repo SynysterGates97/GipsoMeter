@@ -329,12 +329,41 @@ $('showStudDims').addEventListener('change', () => lastResult && drawWall(lastRe
 
 $('precision').addEventListener('change', run);
 
-function toWallX(evt) {
+function toWallPoint(evt) {
   const svg = $('wallSvg');
   const pt = svg.createSVGPoint();
   pt.x = evt.clientX;
   pt.y = evt.clientY;
-  return pt.matrixTransform(svg.getScreenCTM().inverse()).x;
+  const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
+  return { x: loc.x, y: loc.y };
+}
+
+function toWallX(evt) {
+  return toWallPoint(evt).x;
+}
+
+function studMinGap() {
+  const W = lastResult ? lastResult.wallWidth : 3000;
+  return Math.max(50, Math.min(120, W * 0.02));
+}
+
+function addStud(x) {
+  if (!lastResult) return;
+  const W = lastResult.wallWidth;
+  const minGap = studMinGap();
+  let nx = quantize(x, currentPrecision);
+  nx = Math.min(Math.max(nx, minGap), W - minGap);
+  const positions = lastResult.studs.slice();
+  const tooClose = positions.some((p) => Math.abs(p - nx) < minGap);
+  if (tooClose) {
+    window.alert(`Слишком близко к существующей стойке (минимум ${Math.round(minGap)} мм).`);
+    return;
+  }
+  positions.push(nx);
+  positions.sort((a, b) => a - b);
+  $('positions').value = positions.map((v) => Math.round(v * 10) / 10).join(', ');
+  $('evenDistribute').checked = false;
+  run();
 }
 
 function commitStudX(studIndex, x) {
@@ -418,15 +447,22 @@ function onMouseUp() {
 }
 
 function onDblClick(evt) {
+  if (!lastResult) return;
   const hit = evt.target.closest('[data-stud-index]');
-  if (!hit || !lastResult) return;
-  const index = Number(hit.dataset.studIndex);
-  const current = Math.round(lastResult.studs[index]);
-  const answer = window.prompt('Новая позиция стойки (от левого края стены), мм:', current);
-  if (answer === null) return;
-  const value = Number(answer);
-  if (!isFinite(value)) return;
-  commitStudX(index, value);
+  if (hit) {
+    const index = Number(hit.dataset.studIndex);
+    const current = Math.round(lastResult.studs[index]);
+    const answer = window.prompt('Новая позиция стойки (от левого края стены), мм:', current);
+    if (answer === null) return;
+    const value = Number(answer);
+    if (!isFinite(value)) return;
+    commitStudX(index, value);
+    return;
+  }
+  const p = toWallPoint(evt);
+  if (p.y < 0 || p.y > lastResult.wallHeight) return;
+  if (p.x <= 0 || p.x >= lastResult.wallWidth) return;
+  addStud(p.x);
 }
 
 function onClick(evt) {
