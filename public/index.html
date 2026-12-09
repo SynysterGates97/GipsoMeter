@@ -97,6 +97,23 @@
             </label>
           </section>
 
+          <section class="block">
+            <h2>Цель оптимизации</h2>
+            <label class="full">
+              <span>Что важнее</span>
+              <select id="objective">
+                <option value="sheets" selected>Минимум листов (экономия материала)</option>
+                <option value="pieces">Крупные куски (меньше стыков)</option>
+                <option value="pro">Профессиональный режим</option>
+              </select>
+            </label>
+            <label class="full" id="coeffRow" style="display: none">
+              <span>Коэффициент: лишних листов на каждый убранный кусок</span>
+              <input id="coefficient" type="number" min="0" step="0.1" value="0.5" />
+            </label>
+            <p class="hint" id="objectiveHint"></p>
+          </section>
+
           <button type="submit" class="calcBtn">Рассчитать раскрой</button>
         </form>
 

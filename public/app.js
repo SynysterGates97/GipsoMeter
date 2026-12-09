@@ -50,6 +50,8 @@ function collectParams() {
     studSpacing: Number($('studSpacing').value),
     evenDistribute: $('evenDistribute').checked,
     precision: Number($('precision').value),
+    objective: $('objective').value,
+    coefficient: Number($('coefficient').value),
     positions,
   };
 }
@@ -91,6 +93,8 @@ function renderSummary(data) {
     { val: s.sheetCount + ' шт', lbl: 'Целых листов гипсокартона' },
     { val: fmt(data.wallWidth) + '×' + fmt(data.wallHeight), lbl: 'Размер стены, мм' },
     { val: s.pieceCount + ' шт', lbl: 'Заготовок (кусков)' },
+    { val: s.avgPieceArea + ' м²', lbl: 'Средний размер куска' },
+    { val: s.minPieceArea + ' м²', lbl: 'Самый маленький кусок' },
     { val: s.wallArea + ' м²', lbl: 'Площадь стены' },
     { val: s.wastePercent + ' %', lbl: 'Отход (перерасход)' },
     { val: data.columns + ' / ' + data.rows, lbl: 'Секций по ширине / рядов' },
@@ -329,6 +333,23 @@ $('showStudDims').addEventListener('change', () => lastResult && drawWall(lastRe
 
 $('precision').addEventListener('change', run);
 
+function syncObjectiveUi() {
+  const mode = $('objective').value;
+  $('coeffRow').style.display = mode === 'pro' ? '' : 'none';
+  const hints = {
+    sheets: 'Минимум полных листов — меньше отходов, но кусков может быть больше.',
+    pieces: 'Крупные куски — меньше стыков и работы по шпаклёвке, возможно больше листов.',
+    pro: 'Задайте коэффициент: сколько дополнительных листов допустимо ради уменьшения числа кусков на один (0 — только экономия листов).',
+  };
+  $('objectiveHint').textContent = hints[mode] || '';
+}
+
+$('objective').addEventListener('change', () => {
+  syncObjectiveUi();
+  run();
+});
+$('coefficient').addEventListener('change', run);
+
 function toWallPoint(evt) {
   const svg = $('wallSvg');
   const pt = svg.createSVGPoint();
@@ -511,4 +532,5 @@ wallSvg.addEventListener('contextmenu', onContextMenu);
 window.addEventListener('mousemove', onMouseMove);
 window.addEventListener('mouseup', onMouseUp);
 
+syncObjectiveUi();
 run();
