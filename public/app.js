@@ -56,7 +56,110 @@ function collectParams() {
   };
 }
 
-async function run() {
+const STORAGE_KEY = 'gipso.params';
+const HISTORY_KEY = 'gipso.history';
+
+function readForm() {
+  return {
+    wallWidth: $('wallWidth').value,
+    wallHeight: $('wallHeight').value,
+    sheetWidth: $('sheetWidth').value,
+    sheetLength: $('sheetLength').value,
+    guideWidth: $('guideWidth').value,
+    studWidth: $('studWidth').value,
+    studSpacing: $('studSpacing').value,
+    positions: $('positions').value,
+    precision: $('precision').value,
+    objective: $('objective').value,
+    coefficient: $('coefficient').value,
+    evenDistribute: $('evenDistribute').checked,
+  };
+}
+
+function applyForm(p) {
+  if (!p || typeof p !== 'object') return;
+  const ids = [
+    'wallWidth', 'wallHeight', 'sheetWidth', 'sheetLength', 'guideWidth',
+    'studWidth', 'studSpacing', 'positions', 'precision', 'objective', 'coefficient',
+  ];
+  for (const id of ids) {
+    if (p[id] !== undefined && p[id] !== null) $(id).value = p[id];
+  }
+  if (p.evenDistribute !== undefined) $('evenDistribute').checked = !!p.evenDistribute;
+}
+
+function loadLast() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveLast() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(readForm()));
+  } catch (e) {}
+}
+
+function historyLabel(p) {
+  return `${p.wallWidth}×${p.wallHeight} · лист ${p.sheetWidth}×${p.sheetLength}`;
+}
+
+function loadHistory() {
+  try {
+    const list = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveHistory(list) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+function pushHistory() {
+  const p = readForm();
+  const key = JSON.stringify(p);
+  let list = loadHistory().filter((it) => JSON.stringify(it.params) !== key);
+  list.unshift({ params: p });
+  list = list.slice(0, 8);
+  saveHistory(list);
+  renderHistory();
+}
+
+function renderHistory() {
+  const list = loadHistory();
+  const block = $('historyBlock');
+  const box = $('historyList');
+  block.style.display = list.length ? '' : 'none';
+  box.innerHTML = '';
+  list.forEach((it) => {
+    const div = document.createElement('div');
+    div.className = 'historyItem';
+    const left = document.createElement('span');
+    left.textContent = historyLabel(it.params);
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = it.params.objective === 'sheets'
+      ? 'листы'
+      : it.params.objective === 'pieces' ? 'куски' : 'профи';
+    div.appendChild(left);
+    div.appendChild(meta);
+    div.addEventListener('click', () => {
+      applyForm(it.params);
+      syncObjectiveUi();
+      run();
+    });
+    box.appendChild(div);
+  });
+}
+
+async function run(options) {
+  const opts = options || {};
   const params = collectParams();
   let data;
   try {
@@ -75,6 +178,8 @@ async function run() {
     return;
   }
   lastResult = data;
+  saveLast();
+  if (opts.history) pushHistory();
   render(data);
 }
 
@@ -316,7 +421,7 @@ function renderWarnings(data) {
 
 $('form').addEventListener('submit', (e) => {
   e.preventDefault();
-  run();
+  run({ history: true });
 });
 
 $('sheetPresets').addEventListener('click', (e) => {
@@ -324,7 +429,12 @@ $('sheetPresets').addEventListener('click', (e) => {
   if (!btn) return;
   $('sheetWidth').value = btn.dataset.w;
   $('sheetLength').value = btn.dataset.l;
-  run();
+  run({ history: true });
+});
+
+$('clearHistory').addEventListener('click', () => {
+  saveHistory([]);
+  renderHistory();
 });
 
 $('showFrame').addEventListener('change', () => lastResult && drawWall(lastResult));
@@ -532,5 +642,7 @@ wallSvg.addEventListener('contextmenu', onContextMenu);
 window.addEventListener('mousemove', onMouseMove);
 window.addEventListener('mouseup', onMouseUp);
 
+applyForm(loadLast());
+renderHistory();
 syncObjectiveUi();
 run();
