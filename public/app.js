@@ -96,13 +96,14 @@ function drawWall(data) {
   const W = data.wallWidth;
   const H = data.wallHeight;
   const svg = $('wallSvg');
-  const pad = Math.max(W, H) * 0.08;
+  const pad = Math.max(W, H) * 0.14;
   svg.setAttribute('viewBox', `${-pad} ${-pad} ${W + 2 * pad} ${H + 2 * pad}`);
   svg.innerHTML = '';
 
   const unit = Math.min(W, H);
   const showLabels = $('showLabels').checked;
   const showFrame = $('showFrame').checked;
+  const showStudDims = $('showStudDims').checked;
   const fs = unit / 34;
 
   svg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, rx: unit / 200, fill: '#0b1220', stroke: '#334155', 'stroke-width': unit / 250 }));
@@ -165,9 +166,30 @@ function drawWall(data) {
     svg.appendChild(frame);
   }
 
+  if (showStudDims) {
+    const dLen = pad * 0.42;
+    for (const j of data.joints) {
+      svg.appendChild(
+        svgEl('line', { x1: j, y1: 0, x2: j, y2: -dLen, stroke: '#3b4a63', 'stroke-width': unit / 700 })
+      );
+    }
+    for (let i = 0; i < data.joints.length - 1; i++) {
+      const a = data.joints[i];
+      const b = data.joints[i + 1];
+      const gap = b - a;
+      const label = svgEl('text', {
+        x: (a + b) / 2, y: -dLen * 0.62, 'text-anchor': 'middle',
+        fill: '#9fb3d1', 'font-size': Math.min(unit / 30, gap * 0.5),
+        'font-family': 'Segoe UI, sans-serif',
+      });
+      label.textContent = fmt(gap);
+      svg.appendChild(label);
+    }
+  }
+
   const dimFs = unit / 24;
   const top = svgEl('text', {
-    x: W / 2, y: -pad * 0.35, 'text-anchor': 'middle',
+    x: W / 2, y: -pad * 0.9, 'text-anchor': 'middle',
     fill: '#8ba0bf', 'font-size': dimFs, 'font-family': 'Segoe UI, sans-serif',
   });
   top.textContent = `${fmt(W)} мм`;
@@ -252,5 +274,6 @@ $('sheetPresets').addEventListener('click', (e) => {
 
 $('showFrame').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showLabels').addEventListener('change', () => lastResult && drawWall(lastResult));
+$('showStudDims').addEventListener('change', () => lastResult && drawWall(lastResult));
 
 run();
