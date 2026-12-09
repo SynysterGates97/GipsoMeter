@@ -11,7 +11,12 @@ let lastResult = null;
 let currentJoints = null;
 let currentStudWidth = 0;
 let currentHitW = 0;
+let currentPrecision = 1;
 let dragging = null;
+
+function quantize(value, step) {
+  return Math.round(value / step) * step;
+}
 
 function svgEl(tag, attrs) {
   const el = document.createElementNS(NS, tag);
@@ -37,6 +42,7 @@ function collectParams() {
     studWidth: Number($('studWidth').value),
     studSpacing: Number($('studSpacing').value),
     evenDistribute: $('evenDistribute').checked,
+    precision: Number($('precision').value),
     positions,
   };
 }
@@ -217,6 +223,7 @@ function drawWall(data) {
   currentJoints = data.joints.slice();
   currentStudWidth = data.studWidth;
   currentHitW = hitW;
+  currentPrecision = data.precision || 1;
 
   const dimFs = unit / 24;
   const top = svgEl('text', {
@@ -307,6 +314,8 @@ $('showFrame').addEventListener('change', () => lastResult && drawWall(lastResul
 $('showLabels').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showStudDims').addEventListener('change', () => lastResult && drawWall(lastResult));
 
+$('precision').addEventListener('change', run);
+
 function toWallX(evt) {
   const svg = $('wallSvg');
   const pt = svg.createSVGPoint();
@@ -322,7 +331,7 @@ function commitStudX(studIndex, x) {
   const left = studIndex === 0 ? 0 : positions[studIndex - 1];
   const right = studIndex === positions.length - 1 ? lastResult.wallWidth : positions[studIndex + 1];
   const margin = Math.min(120, (right - left) * 0.3);
-  positions[studIndex] = Math.round(Math.min(Math.max(x, left + margin), right - margin) / 5) * 5;
+  positions[studIndex] = quantize(Math.min(Math.max(x, left + margin), right - margin), currentPrecision);
   $('positions').value = positions.map((v) => Math.round(v)).join(', ');
   $('evenDistribute').checked = false;
   run();
@@ -379,7 +388,7 @@ function onMouseMove(evt) {
   const right = currentJoints[index + 2];
   const margin = Math.min(120, (right - left) * 0.3);
   let x = toWallX(evt);
-  x = Math.round(Math.min(Math.max(x, left + margin), right - margin) / 5) * 5;
+  x = quantize(Math.min(Math.max(x, left + margin), right - margin), currentPrecision);
   dragging.x = x;
   dragging.moved = true;
   dragging.joints[index + 1] = x;

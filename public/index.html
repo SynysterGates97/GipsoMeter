@@ -23,11 +23,11 @@
             <div class="grid">
               <label>
                 <span>Ширина, мм</span>
-                <input id="wallWidth" type="number" min="100" step="10" value="3000" />
+                <input id="wallWidth" type="number" min="100" step="1" value="3000" />
               </label>
               <label>
                 <span>Высота, мм</span>
-                <input id="wallHeight" type="number" min="100" step="10" value="2500" />
+                <input id="wallHeight" type="number" min="100" step="1" value="2500" />
               </label>
             </div>
           </section>
@@ -44,11 +44,11 @@
             <div class="grid">
               <label>
                 <span>Ширина, мм</span>
-                <input id="sheetWidth" type="number" min="100" step="10" value="1200" />
+                <input id="sheetWidth" type="number" min="100" step="1" value="1200" />
               </label>
               <label>
                 <span>Длина (высота), мм</span>
-                <input id="sheetLength" type="number" min="100" step="10" value="2500" />
+                <input id="sheetLength" type="number" min="100" step="1" value="2500" />
               </label>
             </div>
           </section>
@@ -82,6 +82,18 @@
             <label class="full">
               <span>Свои позиции стоек, мм (через запятую — необязательно)</span>
               <input id="positions" type="text" placeholder="например: 400, 800, 1200, 1800, 2400" />
+            </label>
+          </section>
+
+          <section class="block">
+            <h2>Точность расчёта</h2>
+            <label class="full">
+              <span>Округлять размеры до, мм</span>
+              <select id="precision">
+                <option value="10">10 мм</option>
+                <option value="1" selected>1 мм</option>
+                <option value="0.1">0,1 мм</option>
+              </select>
             </label>
           </section>
 
