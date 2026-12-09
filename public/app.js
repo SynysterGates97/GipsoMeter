@@ -24,6 +24,13 @@ function svgEl(tag, attrs) {
   return el;
 }
 
+function withTitle(el, text) {
+  const title = document.createElementNS(NS, 'title');
+  title.textContent = text;
+  el.appendChild(title);
+  return el;
+}
+
 function fmt(n) {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
 }
@@ -194,10 +201,13 @@ function drawWall(data) {
       const b = data.joints[i + 1];
       const gap = b - a;
       svg.appendChild(
-        svgEl('rect', {
-          x: a, y: -dLen, width: gap, height: dLen,
-          class: 'gapHit', 'data-gap-hit': i,
-        })
+        withTitle(
+          svgEl('rect', {
+            x: a, y: -dLen, width: gap, height: dLen,
+            class: 'gapHit', 'data-gap-hit': i,
+          }),
+          'Клик — изменить расстояние между профилями'
+        )
       );
       const label = svgEl('text', {
         x: (a + b) / 2, y: -dLen * 0.62, 'text-anchor': 'middle',
@@ -213,10 +223,13 @@ function drawWall(data) {
   const hitW = Math.max(data.studWidth, unit / 26);
   for (let i = 0; i < data.studs.length; i++) {
     svg.appendChild(
-      svgEl('rect', {
-        x: data.studs[i] - hitW / 2, y: 0, width: hitW, height: H,
-        class: 'studHit', 'data-stud-hit': i, 'data-stud-index': i,
-      })
+      withTitle(
+        svgEl('rect', {
+          x: data.studs[i] - hitW / 2, y: 0, width: hitW, height: H,
+          class: 'studHit', 'data-stud-hit': i, 'data-stud-index': i,
+        }),
+        'Перетащить — переместить · двойной клик — задать позицию · правый клик — удалить'
+      )
     );
   }
 
@@ -435,10 +448,30 @@ function onClick(evt) {
   }
 }
 
+function deleteStud(index) {
+  if (!lastResult || !lastResult.studs.length) return;
+  const positions = lastResult.studs.slice();
+  if (index < 0 || index >= positions.length) return;
+  const x = Math.round(positions[index]);
+  if (!window.confirm(`Удалить стойку на позиции ${x} мм?`)) return;
+  positions.splice(index, 1);
+  $('positions').value = positions.map((v) => Math.round(v)).join(', ');
+  $('evenDistribute').checked = false;
+  run();
+}
+
+function onContextMenu(evt) {
+  const hit = evt.target.closest('[data-stud-index]');
+  if (!hit) return;
+  evt.preventDefault();
+  deleteStud(Number(hit.dataset.studIndex));
+}
+
 const wallSvg = $('wallSvg');
 wallSvg.addEventListener('mousedown', onMouseDown);
 wallSvg.addEventListener('dblclick', onDblClick);
 wallSvg.addEventListener('click', onClick);
+wallSvg.addEventListener('contextmenu', onContextMenu);
 window.addEventListener('mousemove', onMouseMove);
 window.addEventListener('mouseup', onMouseUp);
 
