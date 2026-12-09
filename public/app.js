@@ -8,6 +8,10 @@ const PALETTE = [
 
 const $ = (id) => document.getElementById(id);
 let lastResult = null;
+let currentJoints = null;
+let currentStudWidth = 0;
+let currentHitW = 0;
+let dragging = null;
 
 function svgEl(tag, attrs) {
   const el = document.createElementNS(NS, tag);
@@ -137,12 +141,14 @@ function drawWall(data) {
     }
   }
 
-  for (const x of data.studs) {
+  for (let i = 0; i < data.studs.length; i++) {
+    const x = data.studs[i];
     svg.appendChild(
       svgEl('line', {
         x1: x, y1: 0, x2: x, y2: H,
         stroke: '#facc15', 'stroke-width': unit / 500,
         'stroke-dasharray': `${unit / 90} ${unit / 90}`, opacity: 0.9,
+        'data-stud-line': i,
       })
     );
   }
@@ -154,38 +160,63 @@ function drawWall(data) {
     frame.appendChild(svgEl('rect', { x: 0, y: H - data.guideWidth, width: W, height: data.guideWidth, fill: '#334155', opacity: 0.85 }));
     frame.appendChild(svgEl('rect', { x: 0, y: 0, width: data.guideWidth, height: H, fill: '#334155', opacity: 0.85 }));
     frame.appendChild(svgEl('rect', { x: W - data.guideWidth, y: 0, width: data.guideWidth, height: H, fill: '#334155', opacity: 0.85 }));
-    for (const x of data.studs) {
+    for (let i = 0; i < data.studs.length; i++) {
       frame.appendChild(
         svgEl('rect', {
-          x: x - data.studWidth / 2, y: data.guideWidth,
+          x: data.studs[i] - data.studWidth / 2, y: data.guideWidth,
           width: data.studWidth, height: H - 2 * data.guideWidth,
-          fill: '#475569', opacity: 0.85,
+          fill: '#475569', opacity: 0.85, 'data-stud-band': i,
         })
       );
     }
     svg.appendChild(frame);
   }
 
+  const dLen = pad * 0.42;
   if (showStudDims) {
-    const dLen = pad * 0.42;
-    for (const j of data.joints) {
+    for (let i = 0; i < data.joints.length; i++) {
+      const j = data.joints[i];
       svg.appendChild(
-        svgEl('line', { x1: j, y1: 0, x2: j, y2: -dLen, stroke: '#3b4a63', 'stroke-width': unit / 700 })
+        svgEl('line', {
+          x1: j, y1: 0, x2: j, y2: -dLen, stroke: '#3b4a63',
+          'stroke-width': unit / 700, 'data-tick-index': i,
+        })
       );
     }
     for (let i = 0; i < data.joints.length - 1; i++) {
       const a = data.joints[i];
       const b = data.joints[i + 1];
       const gap = b - a;
+      svg.appendChild(
+        svgEl('rect', {
+          x: a, y: -dLen, width: gap, height: dLen,
+          class: 'gapHit', 'data-gap-hit': i,
+        })
+      );
       const label = svgEl('text', {
         x: (a + b) / 2, y: -dLen * 0.62, 'text-anchor': 'middle',
         fill: '#9fb3d1', 'font-size': Math.min(unit / 30, gap * 0.5),
-        'font-family': 'Segoe UI, sans-serif',
+        'font-family': 'Segoe UI, sans-serif', 'pointer-events': 'none',
+        'data-gap-label': i,
       });
       label.textContent = fmt(gap);
       svg.appendChild(label);
     }
   }
+
+  const hitW = Math.max(data.studWidth, unit / 26);
+  for (let i = 0; i < data.studs.length; i++) {
+    svg.appendChild(
+      svgEl('rect', {
+        x: data.studs[i] - hitW / 2, y: 0, width: hitW, height: H,
+        class: 'studHit', 'data-stud-hit': i, 'data-stud-index': i,
+      })
+    );
+  }
+
+  currentJoints = data.joints.slice();
+  currentStudWidth = data.studWidth;
+  currentHitW = hitW;
 
   const dimFs = unit / 24;
   const top = svgEl('text', {
@@ -275,5 +306,131 @@ $('sheetPresets').addEventListener('click', (e) => {
 $('showFrame').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showLabels').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showStudDims').addEventListener('change', () => lastResult && drawWall(lastResult));
+
+function toWallX(evt) {
+  const svg = $('wallSvg');
+  const pt = svg.createSVGPoint();
+  pt.x = evt.clientX;
+  pt.y = evt.clientY;
+  return pt.matrixTransform(svg.getScreenCTM().inverse()).x;
+}
+
+function commitStudX(studIndex, x) {
+  if (!lastResult || !lastResult.studs.length) return;
+  const positions = lastResult.studs.slice();
+  if (studIndex < 0 || studIndex >= positions.length) return;
+  const left = studIndex === 0 ? 0 : positions[studIndex - 1];
+  const right = studIndex === positions.length - 1 ? lastResult.wallWidth : positions[studIndex + 1];
+  const margin = Math.min(120, (right - left) * 0.3);
+  positions[studIndex] = Math.round(Math.min(Math.max(x, left + margin), right - margin) / 5) * 5;
+  $('positions').value = positions.map((v) => Math.round(v)).join(', ');
+  $('evenDistribute').checked = false;
+  run();
+}
+
+function updateStudVisual(index, x) {
+  const svg = $('wallSvg');
+  const jointIndex = index + 1;
+  const line = svg.querySelector(`[data-stud-line="${index}"]`);
+  if (line) { line.setAttribute('x1', x); line.setAttribute('x2', x); }
+  const band = svg.querySelector(`[data-stud-band="${index}"]`);
+  if (band) band.setAttribute('x', x - currentStudWidth / 2);
+  const hit = svg.querySelector(`[data-stud-hit="${index}"]`);
+  if (hit) hit.setAttribute('x', x - currentHitW / 2);
+  const tick = svg.querySelector(`[data-tick-index="${jointIndex}"]`);
+  if (tick) { tick.setAttribute('x1', x); tick.setAttribute('x2', x); }
+  updateGapLabel(index);
+  updateGapLabel(index + 1);
+}
+
+function updateGapLabel(gapIndex) {
+  if (!dragging || !dragging.joints) return;
+  const joints = dragging.joints;
+  if (gapIndex < 0 || gapIndex >= joints.length - 1) return;
+  const a = joints[gapIndex];
+  const b = joints[gapIndex + 1];
+  const svg = $('wallSvg');
+  const label = svg.querySelector(`[data-gap-label="${gapIndex}"]`);
+  if (label) {
+    label.setAttribute('x', (a + b) / 2);
+    label.textContent = fmt(b - a);
+  }
+  const hit = svg.querySelector(`[data-gap-hit="${gapIndex}"]`);
+  if (hit) {
+    hit.setAttribute('x', a);
+    hit.setAttribute('width', b - a);
+  }
+}
+
+function onMouseDown(evt) {
+  const hit = evt.target.closest('[data-stud-index]');
+  if (!hit || !currentJoints) return;
+  evt.preventDefault();
+  const index = Number(hit.dataset.studIndex);
+  const x = currentJoints[index + 1];
+  dragging = { index, startX: x, x, joints: currentJoints.slice(), moved: false };
+  $('wallSvg').classList.add('dragging');
+}
+
+function onMouseMove(evt) {
+  if (!dragging) return;
+  const index = dragging.index;
+  const left = currentJoints[index];
+  const right = currentJoints[index + 2];
+  const margin = Math.min(120, (right - left) * 0.3);
+  let x = toWallX(evt);
+  x = Math.round(Math.min(Math.max(x, left + margin), right - margin) / 5) * 5;
+  dragging.x = x;
+  dragging.moved = true;
+  dragging.joints[index + 1] = x;
+  updateStudVisual(index, x);
+}
+
+function onMouseUp() {
+  if (!dragging) return;
+  const { index, x, startX, moved } = dragging;
+  dragging = null;
+  $('wallSvg').classList.remove('dragging');
+  if (moved && Math.abs(x - startX) > 0.5) commitStudX(index, x);
+  else drawWall(lastResult);
+}
+
+function onDblClick(evt) {
+  const hit = evt.target.closest('[data-stud-index]');
+  if (!hit || !lastResult) return;
+  const index = Number(hit.dataset.studIndex);
+  const current = Math.round(lastResult.studs[index]);
+  const answer = window.prompt('Новая позиция стойки (от левого края стены), мм:', current);
+  if (answer === null) return;
+  const value = Number(answer);
+  if (!isFinite(value)) return;
+  commitStudX(index, value);
+}
+
+function onClick(evt) {
+  const hit = evt.target.closest('[data-gap-hit]');
+  if (!hit || !lastResult || !currentJoints) return;
+  const gapIndex = Number(hit.dataset.gapHit);
+  const a = currentJoints[gapIndex];
+  const b = currentJoints[gapIndex + 1];
+  const current = Math.round(b - a);
+  const answer = window.prompt('Новое расстояние между профилями, мм:', current);
+  if (answer === null) return;
+  const value = Number(answer);
+  if (!isFinite(value) || value <= 0) return;
+  const isRightStud = gapIndex + 1 <= currentJoints.length - 2;
+  if (isRightStud) {
+    commitStudX(gapIndex, a + value);
+  } else if (gapIndex - 1 >= 0) {
+    commitStudX(gapIndex - 1, lastResult.wallWidth - value);
+  }
+}
+
+const wallSvg = $('wallSvg');
+wallSvg.addEventListener('mousedown', onMouseDown);
+wallSvg.addEventListener('dblclick', onDblClick);
+wallSvg.addEventListener('click', onClick);
+window.addEventListener('mousemove', onMouseMove);
+window.addEventListener('mouseup', onMouseUp);
 
 run();

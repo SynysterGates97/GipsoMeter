@@ -282,6 +282,35 @@ input[type="checkbox"] {
   display: block;
 }
 
+#wallSvg.dragging {
+  cursor: ew-resize;
+}
+
+.studHit {
+  fill: transparent;
+  cursor: ew-resize;
+}
+
+.studHit:hover {
+  fill: rgba(250, 204, 21, 0.14);
+}
+
+.gapHit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.gapHit:hover {
+  fill: rgba(56, 189, 248, 0.12);
+}
+
+.hint {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
 .cutList {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
