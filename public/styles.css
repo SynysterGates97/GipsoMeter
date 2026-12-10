@@ -288,6 +288,32 @@ input[type="checkbox"] {
   cursor: ew-resize;
 }
 
+#wallSvg.dragging-h {
+  cursor: ns-resize;
+}
+
+#wallSvg.placing,
+#wallSvg.placing .annHit,
+#wallSvg.placing .studHit,
+#wallSvg.placing .gapHit {
+  cursor: crosshair;
+}
+
+.annHit {
+  fill: transparent;
+  cursor: move;
+}
+
+.annHit:hover {
+  fill: rgba(244, 114, 182, 0.12);
+}
+
+#annTools button.active {
+  color: #04101f;
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
+
 .studHit {
   fill: transparent;
   cursor: ew-resize;
