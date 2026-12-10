@@ -479,6 +479,13 @@ input[type="checkbox"] {
   color: var(--text);
 }
 
+.sheetMarks {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #f9a8d4;
+}
+
 .warnings {
   display: flex;
   flex-direction: column;

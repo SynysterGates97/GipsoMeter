@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Раскрой гипсокартона</title>
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=7" />
   </head>
   <body>
     <div class="app">
@@ -172,6 +172,11 @@
         <section class="card" id="sheetsCard">
           <div class="cardHead"><h2>Раскрой листов</h2></div>
           <div class="sheets" id="sheets"></div>
+          <p class="hint">
+            Розовые линии и точки — пометки со схемы стены, перенесённые на заготовки.
+            Цифры у пометок — расстояния от краёв этой заготовки. Подпись пометки видна
+            во всплывающей подсказке и под листом.
+          </p>
         </section>
 
         <section class="warnings" id="warnings"></section>
@@ -181,6 +186,6 @@
       <button type="button" data-ann-action="text">Подпись…</button>
       <button type="button" data-ann-action="delete">Удалить</button>
     </div>
-    <script src="/app.js"></script>
+    <script src="/app.js?v=7"></script>
   </body>
 </html>

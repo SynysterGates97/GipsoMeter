@@ -129,12 +129,12 @@ $('annMenu').addEventListener('click', (e) => {
     if (answer !== null) {
       mark.text = answer.trim();
       saveAnnotations();
-      if (lastResult) drawWall(lastResult);
+      if (lastResult) redrawAnnotations();
     }
   } else if (btn.dataset.annAction === 'delete') {
     list.splice(annMenuTarget.index, 1);
     saveAnnotations();
-    if (lastResult) drawWall(lastResult);
+    if (lastResult) redrawAnnotations();
   }
   closeAnnMenu();
 });
@@ -564,6 +564,23 @@ function drawAnnotations(svg, data, unit, pad) {
     const pt = annotations.p[i];
     if (!pt || !(pt.x >= 0 && pt.x <= W && pt.y >= 0 && pt.y <= H)) continue;
     const { x, y } = pt;
+    const guides = [
+      { x1: 0, y1: y, x2: x, y2: y },
+      { x1: x, y1: y, x2: W, y2: y },
+      { x1: x, y1: 0, x2: x, y2: y },
+      { x1: x, y1: y, x2: x, y2: H },
+    ];
+    guides.forEach((g, k) => {
+      svg.appendChild(
+        svgEl('line', {
+          ...g, stroke: ANN_COLOR, 'stroke-width': 1,
+          'stroke-dasharray': '4 3', 'stroke-linecap': 'round',
+          'vector-effect': 'non-scaling-stroke', opacity: 0.55,
+          'pointer-events': 'none',
+          'data-ann-p-guide': i, 'data-ann-p-guide-slot': k,
+        })
+      );
+    });
     svg.appendChild(
       withTitle(
         svgEl('circle', {
@@ -641,14 +658,212 @@ function renderSheets(data) {
         svg.appendChild(t);
       }
     }
+    const markLabels = $('showAnnotations').checked ? drawSheetMarks(svg, s) : [];
     card.appendChild(svg);
 
     const cap = document.createElement('div');
     cap.className = 'sheetCap';
     cap.innerHTML = `<b>Лист ${s.index}</b> · деталей: ${s.placements.length}<br>отход ${s.wastePercent}%`;
     card.appendChild(cap);
+    if (markLabels.length) {
+      const marks = document.createElement('div');
+      marks.className = 'sheetMarks';
+      marks.textContent = `Пометки: ${markLabels.join(', ')}`;
+      card.appendChild(marks);
+    }
     wrap.appendChild(card);
   }
+}
+
+function mapPiecePoint(p, lx, ly) {
+  if (p.rotated) {
+    return { x: p.x + (p.w - ly), y: p.y + lx };
+  }
+  return { x: p.x + lx, y: p.y + ly };
+}
+
+function sheetMarkTitle(base, mark) {
+  return mark.text ? `${base}: ${mark.text}` : base;
+}
+
+function sheetLabel(group, x, y, text, fs, anchor, bounds, fill, bg) {
+  const halfW = String(text).length * fs * 0.32;
+  if (bounds) {
+    const minX = halfW + fs * 0.15;
+    const maxX = bounds.w - halfW - fs * 0.15;
+    const minY = fs * 0.6;
+    const maxY = bounds.h - fs * 0.6;
+    x = minX > maxX ? bounds.w / 2 : Math.min(Math.max(x, minX), maxX);
+    y = minY > maxY ? bounds.h / 2 : Math.min(Math.max(y, minY), maxY);
+  }
+  if (bg) {
+    group.appendChild(
+      svgEl('rect', {
+        x: x - halfW - fs * 0.2, y: y - fs * 0.68,
+        width: (halfW + fs * 0.2) * 2, height: fs * 1.36,
+        rx: fs * 0.22, fill: 'rgba(7,16,29,0.78)',
+      })
+    );
+  }
+  const t = svgEl('text', {
+    x, y, 'text-anchor': anchor || 'middle', 'dominant-baseline': 'middle',
+    'font-family': 'Segoe UI, sans-serif', 'font-weight': 700,
+    'font-size': fs, fill: fill || '#fbcfe8', stroke: '#07101d',
+    'stroke-width': fs * 0.14, 'paint-order': 'stroke',
+  });
+  t.textContent = text;
+  group.appendChild(t);
+}
+
+function segmentOffsetPoint(a, b, t, offset) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return {
+    x: a.x + dx * t + (-dy / len) * offset,
+    y: a.y + dy * t + (dx / len) * offset,
+  };
+}
+
+function sheetDimOnSegment(group, a, b, t, text, fs, bounds) {
+  const point = segmentOffsetPoint(a, b, t, fs * 0.6);
+  sheetLabel(group, point.x, point.y, text, fs, 'middle', bounds);
+}
+
+function sheetCaption(group, a, b, text, fs, bounds) {
+  const point = segmentOffsetPoint(a, b, 0.25, -fs * 1.6);
+  sheetLabel(group, point.x, point.y, text, fs, 'middle', bounds, '#e6edf7', true);
+}
+
+function lineEdgeDims(p, a, b) {
+  const vertical = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
+  if (vertical) return { d1: a.x - p.x, d2: p.x + p.w - a.x };
+  return { d1: a.y - p.y, d2: p.y + p.h - a.y };
+}
+
+function sheetPointGuides(group, p, c, color, width, dash) {
+  const segments = [
+    [{ x: p.x, y: c.y }, { x: c.x, y: c.y }],
+    [{ x: c.x, y: c.y }, { x: p.x + p.w, y: c.y }],
+    [{ x: c.x, y: p.y }, { x: c.x, y: c.y }],
+    [{ x: c.x, y: c.y }, { x: c.x, y: p.y + p.h }],
+  ];
+  for (const [a, b] of segments) {
+    group.appendChild(
+      svgEl('line', {
+        x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+        stroke: color, 'stroke-width': width, 'stroke-dasharray': dash,
+        'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke',
+        opacity: 0.7,
+      })
+    );
+  }
+  return segments;
+}
+
+function drawSheetMarks(svg, sheet) {
+  const eps = Math.max(0.5, (sheet.width + sheet.length) * 0.0001);
+  const unit = Math.min(sheet.width, sheet.length);
+  const lineW = 1.6;
+  const dash = '5 3';
+  const dotR = unit / 55;
+  const group = svgEl('g', { 'pointer-events': 'none' });
+  const labels = new Set();
+  const bounds = { w: sheet.width, h: sheet.length };
+
+  for (const p of sheet.placements) {
+    const x0 = p.wallX;
+    const x1 = p.wallX + p.pieceW;
+    const y0 = p.wallY;
+    const y1 = p.wallY + p.pieceH;
+
+    for (const mark of annotations.v) {
+      if (mark.pos < x0 - eps || mark.pos > x1 + eps) continue;
+      if (mark.text) labels.add(mark.text);
+      const lx = Math.min(Math.max(mark.pos - x0, 0), p.pieceW);
+      const a = mapPiecePoint(p, lx, 0);
+      const b = mapPiecePoint(p, lx, p.pieceH);
+      group.appendChild(
+        withTitle(
+          svgEl('line', {
+            x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+            stroke: ANN_COLOR, 'stroke-width': lineW, 'stroke-dasharray': dash,
+            'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke',
+          }),
+          sheetMarkTitle('Вертикальная пометка', mark)
+        )
+      );
+      const fs = unit / 20;
+      const dims = lineEdgeDims(p, a, b);
+      if (dims.d1 > eps && dims.d2 > eps) {
+        sheetDimOnSegment(group, a, b, 0.2, fmt(dims.d1), fs, bounds);
+        sheetDimOnSegment(group, a, b, 0.8, fmt(dims.d2), fs, bounds);
+      }
+      if (mark.text) sheetCaption(group, a, b, mark.text, fs, bounds);
+    }
+
+    for (const mark of annotations.h) {
+      if (mark.pos < y0 - eps || mark.pos > y1 + eps) continue;
+      if (mark.text) labels.add(mark.text);
+      const ly = Math.min(Math.max(mark.pos - y0, 0), p.pieceH);
+      const a = mapPiecePoint(p, 0, ly);
+      const b = mapPiecePoint(p, p.pieceW, ly);
+      group.appendChild(
+        withTitle(
+          svgEl('line', {
+            x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+            stroke: ANN_COLOR, 'stroke-width': lineW, 'stroke-dasharray': dash,
+            'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke',
+          }),
+          sheetMarkTitle('Горизонтальная пометка', mark)
+        )
+      );
+      const fs = unit / 20;
+      const dims = lineEdgeDims(p, a, b);
+      if (dims.d1 > eps && dims.d2 > eps) {
+        sheetDimOnSegment(group, a, b, 0.2, fmt(dims.d1), fs, bounds);
+        sheetDimOnSegment(group, a, b, 0.8, fmt(dims.d2), fs, bounds);
+      }
+      if (mark.text) sheetCaption(group, a, b, mark.text, fs, bounds);
+    }
+
+    for (const mark of annotations.p) {
+      if (mark.x < x0 - eps || mark.x > x1 + eps) continue;
+      if (mark.y < y0 - eps || mark.y > y1 + eps) continue;
+      if (mark.text) labels.add(mark.text);
+      const lx = Math.min(Math.max(mark.x - x0, 0), p.pieceW);
+      const ly = Math.min(Math.max(mark.y - y0, 0), p.pieceH);
+      const c = mapPiecePoint(p, lx, ly);
+      const fs = unit / 20;
+      const segments = sheetPointGuides(group, p, c, ANN_COLOR, 1, '4 3');
+      const values = [c.x - p.x, p.x + p.w - c.x, c.y - p.y, p.y + p.h - c.y];
+      segments.forEach(([a, b], idx) => {
+        if (values[idx] <= eps) return;
+        sheetDimOnSegment(group, a, b, 0.5, fmt(values[idx]), fs, bounds);
+      });
+      if (mark.text) {
+        sheetLabel(group, c.x, c.y + fs * 2.5, mark.text, fs, 'middle', bounds, '#e6edf7', true);
+      }
+      group.appendChild(
+        withTitle(
+          svgEl('circle', {
+            cx: c.x, cy: c.y, r: dotR,
+            fill: ANN_COLOR, stroke: '#07101d', 'stroke-width': 1.2,
+            'vector-effect': 'non-scaling-stroke',
+          }),
+          sheetMarkTitle('Точка', mark)
+        )
+      );
+    }
+  }
+  svg.appendChild(group);
+  return Array.from(labels);
+}
+
+function redrawAnnotations() {
+  if (!lastResult) return;
+  drawWall(lastResult);
+  renderSheets(lastResult);
 }
 
 function renderWarnings(data) {
@@ -679,7 +894,7 @@ $('clearHistory').addEventListener('click', () => {
 $('showFrame').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showLabels').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showStudDims').addEventListener('change', () => lastResult && drawWall(lastResult));
-$('showAnnotations').addEventListener('change', () => lastResult && drawWall(lastResult));
+$('showAnnotations').addEventListener('change', () => lastResult && redrawAnnotations());
 
 function setAnnMode(mode) {
   annMode = mode;
@@ -701,12 +916,12 @@ $('annTools').addEventListener('click', (e) => {
     annotations = { v: [], h: [], p: [] };
     saveAnnotations();
     setAnnMode(null);
-    if (lastResult) drawWall(lastResult);
+    if (lastResult) redrawAnnotations();
     return;
   }
   if (annMode !== add && !$('showAnnotations').checked) {
     $('showAnnotations').checked = true;
-    if (lastResult) drawWall(lastResult);
+    if (lastResult) redrawAnnotations();
   }
   setAnnMode(annMode === add ? null : add);
 });
@@ -840,7 +1055,7 @@ function placeAnnotation(axis, point) {
   saveAnnotations();
   lastAnnPlace = performance.now();
   setAnnMode(null);
-  drawWall(lastResult);
+  redrawAnnotations();
 }
 
 function updateAnnVisual() {
@@ -887,6 +1102,20 @@ function updateAnnVisual() {
       text.setAttribute('x', px);
       text.setAttribute('y', py + fs * 2.9);
     }
+    const guideGeom = [
+      [0, py, px, py],
+      [px, py, W, py],
+      [px, 0, px, py],
+      [px, py, px, H],
+    ];
+    svg.querySelectorAll(`[data-ann-p-guide="${i}"]`).forEach((line) => {
+      const g = guideGeom[Number(line.dataset.annPGuideSlot)];
+      if (!g) return;
+      line.setAttribute('x1', g[0]);
+      line.setAttribute('y1', g[1]);
+      line.setAttribute('x2', g[2]);
+      line.setAttribute('y2', g[3]);
+    });
     return;
   }
   if (annDrag.axis === 'v') {
@@ -1004,7 +1233,7 @@ function onMouseUp() {
       }
       saveAnnotations();
     }
-    if (lastResult) drawWall(lastResult);
+    if (lastResult) redrawAnnotations();
     return;
   }
   if (!dragging) return;
@@ -1033,7 +1262,7 @@ function onDblClick(evt) {
     annotations.p[index].x = Math.min(Math.max(quantize(parts[0], currentPrecision), 0), lastResult.wallWidth);
     annotations.p[index].y = Math.min(Math.max(quantize(parts[1], currentPrecision), 0), lastResult.wallHeight);
     saveAnnotations();
-    drawWall(lastResult);
+    redrawAnnotations();
     return;
   }
   const annV = evt.target.closest('[data-ann-v-hit]');
@@ -1045,7 +1274,7 @@ function onDblClick(evt) {
     if (!isFinite(value)) return;
     annotations.v[index].pos = Math.min(Math.max(quantize(value, currentPrecision), 0), lastResult.wallWidth);
     saveAnnotations();
-    drawWall(lastResult);
+    redrawAnnotations();
     return;
   }
   const annH = evt.target.closest('[data-ann-h-hit]');
@@ -1057,7 +1286,7 @@ function onDblClick(evt) {
     if (!isFinite(value)) return;
     annotations.h[index].pos = Math.min(Math.max(quantize(value, currentPrecision), 0), lastResult.wallHeight);
     saveAnnotations();
-    drawWall(lastResult);
+    redrawAnnotations();
     return;
   }
 
