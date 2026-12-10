@@ -282,6 +282,10 @@ input[type="checkbox"] {
   height: auto;
   max-height: 62vh;
   display: block;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #wallSvg.dragging {
@@ -328,6 +332,10 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 
+.annMenu button[hidden] {
+  display: none;
+}
+
 .annMenu button:hover {
   background: #0d1729;
   color: var(--accent);
@@ -340,6 +348,7 @@ input[type="checkbox"] {
 .annHit {
   fill: transparent;
   cursor: move;
+  touch-action: none;
 }
 
 .annHit:hover {
@@ -355,6 +364,7 @@ input[type="checkbox"] {
 .studHit {
   fill: transparent;
   cursor: ew-resize;
+  touch-action: none;
 }
 
 .studHit:hover {
@@ -364,6 +374,7 @@ input[type="checkbox"] {
 .gapHit {
   fill: transparent;
   cursor: pointer;
+  touch-action: none;
 }
 
 .gapHit:hover {
@@ -505,6 +516,7 @@ input[type="checkbox"] {
 @media (max-width: 900px) {
   body {
     overflow: auto;
+    -webkit-text-size-adjust: 100%;
   }
   .app {
     grid-template-columns: 1fr;
@@ -513,8 +525,127 @@ input[type="checkbox"] {
   .panel {
     border-right: none;
     border-bottom: 1px solid var(--border);
-  }
-  .content {
+    padding: 14px;
     overflow: visible;
   }
+  .brand {
+    margin-bottom: 16px;
+  }
+  .brand h1 {
+    font-size: 16px;
+  }
+  .content {
+    padding: 14px;
+    overflow: visible;
+  }
+  input[type="number"],
+  input[type="text"],
+  select {
+    font-size: 16px;
+    padding: 11px 12px;
+  }
+  .chips button {
+    padding: 9px 13px;
+    font-size: 13px;
+  }
+  .calcBtn {
+    padding: 15px;
+    font-size: 16px;
+  }
+  .toggles {
+    gap: 12px 18px;
+    font-size: 14px;
+  }
+  label.check,
+  label.switch {
+    min-height: 32px;
+  }
+  .summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .stat {
+    padding: 12px 14px;
+  }
+  .stat .val {
+    font-size: 21px;
+  }
+  .card {
+    padding: 12px;
+    border-radius: 14px;
+    margin-bottom: 14px;
+  }
+  .wallWrap {
+    padding: 6px;
+  }
+  #wallSvg {
+    max-height: 70vh;
+  }
+  .cutList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .cutList .item {
+    padding: 9px 10px;
+    font-size: 13px;
+  }
+  .sheets {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+  }
+  .annMenu {
+    min-width: 190px;
+    padding: 6px;
+  }
+  .annMenu button {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 15px;
+    padding: 10px 12px;
+  }
+  .annMenu button[hidden] {
+    display: none;
+  }
+  .annHit:hover,
+  .studHit:hover,
+  .gapHit:hover {
+    fill: transparent;
+  }
 }
+
+@media (max-width: 560px) {
+  .panel,
+  .content {
+    padding: 10px;
+  }
+  .block {
+    padding: 12px;
+  }
+  .summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stat .val {
+    font-size: 18px;
+  }
+  .stat .lbl {
+    font-size: 11px;
+  }
+  .cutList {
+    grid-template-columns: 1fr;
+  }
+  .sheets {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+  .cardHead {
+    gap: 8px;
+  }
+  .cardHead h2 {
+    font-size: 14px;
+  }
+  .hint {
+    font-size: 11.5px;
+  }
+}
+

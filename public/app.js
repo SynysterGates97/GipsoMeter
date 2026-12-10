@@ -66,7 +66,24 @@ let annDrag = null;
 let annMenuTarget = null;
 let lastAnnPlace = 0;
 let currentAnnHitW = 0;
+let suppressClickUntil = 0;
+let swallowNextClick = false;
+let swallowClickTimer = 0;
+let touchState = null;
+let lastTap = null;
 const ANN_COLOR = '#f472b6';
+
+function armClickSwallow(ms) {
+  swallowNextClick = true;
+  clearTimeout(swallowClickTimer);
+  swallowClickTimer = setTimeout(() => {
+    swallowNextClick = false;
+  }, ms || 700);
+}
+
+function coarsePointer() {
+  return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+}
 
 function loadAnnotations() {
   try {
@@ -102,46 +119,112 @@ function closeAnnMenu() {
   $('annMenu').hidden = true;
 }
 
-function openAnnMenu(evt, axis, index) {
-  annMenuTarget = { axis, index };
+function openAnnMenu(x, y, kind, index) {
+  annMenuTarget = { kind, index };
   const menu = $('annMenu');
+  const textBtn = menu.querySelector('[data-ann-action="text"]');
+  if (textBtn) textBtn.hidden = kind === 'stud';
   menu.hidden = false;
-  const left = Math.max(8, Math.min(evt.clientX, window.innerWidth - menu.offsetWidth - 8));
-  const top = Math.max(8, Math.min(evt.clientY, window.innerHeight - menu.offsetHeight - 8));
+  const left = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }
 
+function promptPointPosition(index) {
+  if (!lastResult) return;
+  const pt = annotations.p[index];
+  if (!pt) return;
+  const answer = window.prompt(
+    'Координаты точки (x, y от левого верхнего угла), мм:',
+    `${Math.round(pt.x)}, ${Math.round(pt.y)}`
+  );
+  if (answer === null) return;
+  const parts = String(answer).trim().split(/[\s,;]+/).map(Number).filter((n) => isFinite(n));
+  if (parts.length < 2) return;
+  annotations.p[index].x = Math.min(Math.max(quantize(parts[0], currentPrecision), 0), lastResult.wallWidth);
+  annotations.p[index].y = Math.min(Math.max(quantize(parts[1], currentPrecision), 0), lastResult.wallHeight);
+  saveAnnotations();
+  redrawAnnotations();
+}
+
+function promptMarkPosition(kind, index) {
+  if (!lastResult) return;
+  const mark = annotations[kind] && annotations[kind][index];
+  if (!mark) return;
+  const vertical = kind === 'v';
+  const answer = window.prompt(
+    vertical
+      ? 'Позиция вертикальной пометки (от левого края), мм:'
+      : 'Позиция горизонтальной пометки (от верхнего края), мм:',
+    Math.round(mark.pos)
+  );
+  if (answer === null) return;
+  const value = Number(answer);
+  if (!isFinite(value)) return;
+  const limit = vertical ? lastResult.wallWidth : lastResult.wallHeight;
+  annotations[kind][index].pos = Math.min(Math.max(quantize(value, currentPrecision), 0), limit);
+  saveAnnotations();
+  redrawAnnotations();
+}
+
+function promptStudPosition(index) {
+  if (!lastResult) return;
+  const current = Math.round(lastResult.studs[index]);
+  const answer = window.prompt('Новая позиция стойки (от левого края стены), мм:', current);
+  if (answer === null) return;
+  const value = Number(answer);
+  if (!isFinite(value)) return;
+  commitStudX(index, value);
+}
+
 $('annMenu').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
-  if (!btn || !annMenuTarget) {
+  const target = annMenuTarget;
+  if (!btn || !target) {
     closeAnnMenu();
     return;
   }
-  const list = annotations[annMenuTarget.axis];
-  const mark = list && list[annMenuTarget.index];
-  if (!mark) {
-    closeAnnMenu();
+  const action = btn.dataset.annAction;
+  closeAnnMenu();
+  if (action === 'position') {
+    if (target.kind === 'stud') promptStudPosition(target.index);
+    else if (target.kind === 'p') promptPointPosition(target.index);
+    else promptMarkPosition(target.kind, target.index);
     return;
   }
-  if (btn.dataset.annAction === 'text') {
+  if (target.kind === 'stud') {
+    if (action === 'delete') deleteStud(target.index);
+    return;
+  }
+  const list = annotations[target.kind];
+  const mark = list && list[target.index];
+  if (!mark) return;
+  if (action === 'text') {
     const answer = window.prompt('Текст пометки:', mark.text || '');
     if (answer !== null) {
       mark.text = answer.trim();
       saveAnnotations();
       if (lastResult) redrawAnnotations();
     }
-  } else if (btn.dataset.annAction === 'delete') {
-    list.splice(annMenuTarget.index, 1);
+  } else if (action === 'delete') {
+    list.splice(target.index, 1);
     saveAnnotations();
     if (lastResult) redrawAnnotations();
   }
-  closeAnnMenu();
 });
 
 document.addEventListener('click', (e) => {
+  if (swallowNextClick) {
+    swallowNextClick = false;
+    clearTimeout(swallowClickTimer);
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  if (performance.now() < suppressClickUntil) return;
   if (!e.target.closest('#annMenu')) closeAnnMenu();
-});
+}, true);
 
 function readForm() {
   return {
@@ -394,10 +477,11 @@ function drawWall(data) {
       const a = data.joints[i];
       const b = data.joints[i + 1];
       const gap = b - a;
+      const gapHitH = dLen * (coarsePointer() ? 2 : 1);
       svg.appendChild(
         withTitle(
           svgEl('rect', {
-            x: a, y: -dLen, width: gap, height: dLen,
+            x: a, y: -gapHitH, width: gap, height: gapHitH,
             class: 'gapHit', 'data-gap-hit': i,
           }),
           'Клик — изменить расстояние между профилями'
@@ -414,7 +498,7 @@ function drawWall(data) {
     }
   }
 
-  const hitW = Math.max(data.studWidth, unit / 26);
+  const hitW = Math.max(data.studWidth, unit / (coarsePointer() ? 10 : 26));
   for (let i = 0; i < data.studs.length; i++) {
     svg.appendChild(
       withTitle(
@@ -478,7 +562,7 @@ function drawAnnotations(svg, data, unit, pad) {
   const W = data.wallWidth;
   const H = data.wallHeight;
   const fs = unit / 34;
-  const hitW = unit / 42;
+  const hitW = unit / (coarsePointer() ? 14 : 42);
   const lineW = unit / 460;
   const dash = `${unit / 70} ${unit / 110}`;
   const ext = pad * 0.12;
@@ -873,17 +957,28 @@ function renderWarnings(data) {
     .join('');
 }
 
-$('form').addEventListener('submit', (e) => {
+function scrollToResultsOnMobile() {
+  if (!window.matchMedia('(max-width: 900px)').matches) return;
+  const el = $('summary');
+  if (!el) return;
+  requestAnimationFrame(() => {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+$('form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  run({ history: true });
+  await run({ history: true });
+  scrollToResultsOnMobile();
 });
 
-$('sheetPresets').addEventListener('click', (e) => {
+$('sheetPresets').addEventListener('click', async (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
   $('sheetWidth').value = btn.dataset.w;
   $('sheetLength').value = btn.dataset.l;
-  run({ history: true });
+  await run({ history: true });
+  scrollToResultsOnMobile();
 });
 
 $('clearHistory').addEventListener('click', () => {
@@ -1143,50 +1238,83 @@ function updateAnnVisual() {
   }
 }
 
-function onMouseDown(evt) {
-  if (evt.button !== 0) return;
-  if (annMode) {
-    evt.preventDefault();
-    placeAnnotation(annMode, toWallPoint(evt));
-    return;
-  }
-  const annP = evt.target.closest('[data-ann-p-hit]');
-  if (annP && lastResult) {
-    evt.preventDefault();
-    const index = Number(annP.dataset.annPHit);
-    const pt = annotations.p[index];
-    annDrag = { axis: 'p', index, x: pt.x, y: pt.y, startX: pt.x, startY: pt.y, moved: false };
-    $('wallSvg').classList.add('dragging');
-    return;
-  }
-  const annV = evt.target.closest('[data-ann-v-hit]');
-  if (annV && lastResult) {
-    evt.preventDefault();
-    const index = Number(annV.dataset.annVHit);
-    const value = annotations.v[index].pos;
-    annDrag = { axis: 'v', index, value, start: value, moved: false };
-    $('wallSvg').classList.add('dragging');
-    return;
-  }
-  const annH = evt.target.closest('[data-ann-h-hit]');
-  if (annH && lastResult) {
-    evt.preventDefault();
-    const index = Number(annH.dataset.annHHit);
-    const value = annotations.h[index].pos;
-    annDrag = { axis: 'h', index, value, start: value, moved: false };
-    $('wallSvg').classList.add('dragging-h');
-    return;
-  }
-  const hit = evt.target.closest('[data-stud-index]');
-  if (!hit || !currentJoints) return;
-  evt.preventDefault();
-  const index = Number(hit.dataset.studIndex);
-  const x = currentJoints[index + 1];
-  dragging = { index, startX: x, x, joints: currentJoints.slice(), moved: false };
-  $('wallSvg').classList.add('dragging');
+function hitTargetAt(node) {
+  const el = node && node.closest ? node : null;
+  if (!el) return { kind: 'empty' };
+  const annP = el.closest('[data-ann-p-hit]');
+  if (annP) return { kind: 'p', index: Number(annP.dataset.annPHit) };
+  const annV = el.closest('[data-ann-v-hit]');
+  if (annV) return { kind: 'v', index: Number(annV.dataset.annVHit) };
+  const annH = el.closest('[data-ann-h-hit]');
+  if (annH) return { kind: 'h', index: Number(annH.dataset.annHHit) };
+  const gap = el.closest('[data-gap-hit]');
+  if (gap) return { kind: 'gap', index: Number(gap.dataset.gapHit) };
+  const stud = el.closest('[data-stud-index]');
+  if (stud) return { kind: 'stud', index: Number(stud.dataset.studIndex) };
+  return { kind: 'empty' };
 }
 
-function onMouseMove(evt) {
+function startDrag(target) {
+  if (!lastResult || !target) return false;
+  if (target.kind === 'p') {
+    const pt = annotations.p[target.index];
+    if (!pt) return false;
+    annDrag = {
+      axis: 'p', index: target.index, x: pt.x, y: pt.y,
+      startX: pt.x, startY: pt.y, moved: false,
+    };
+    $('wallSvg').classList.add('dragging');
+    return true;
+  }
+  if (target.kind === 'v' || target.kind === 'h') {
+    const mark = annotations[target.kind][target.index];
+    if (!mark) return false;
+    annDrag = { axis: target.kind, index: target.index, value: mark.pos, start: mark.pos, moved: false };
+    $('wallSvg').classList.add(target.kind === 'v' ? 'dragging' : 'dragging-h');
+    return true;
+  }
+  if (target.kind === 'stud') {
+    if (!currentJoints || !currentJoints[target.index + 1]) return false;
+    const x = currentJoints[target.index + 1];
+    dragging = { index: target.index, startX: x, x, joints: currentJoints.slice(), moved: false };
+    $('wallSvg').classList.add('dragging');
+    return true;
+  }
+  return false;
+}
+
+function onPointerDown(evt) {
+  if (evt.pointerType === 'mouse' && evt.button !== 0) return;
+  closeAnnMenu();
+  const target = hitTargetAt(evt.target);
+  if (annMode) {
+    if (evt.pointerType === 'mouse') evt.preventDefault();
+    placeAnnotation(annMode, toWallPoint(evt));
+    suppressClickUntil = performance.now() + 400;
+    return;
+  }
+  if (evt.pointerType === 'mouse') {
+    if (startDrag(target)) evt.preventDefault();
+    return;
+  }
+  touchState = {
+    id: evt.pointerId, x: evt.clientX, y: evt.clientY,
+    target, moved: false, consumed: false, timer: 0,
+  };
+  if (target.kind !== 'empty' && target.kind !== 'gap') {
+    const st = touchState;
+    st.timer = setTimeout(() => {
+      if (!touchState || touchState !== st || st.moved) return;
+      st.consumed = true;
+      armClickSwallow(900);
+      openAnnMenu(st.x, st.y, st.target.kind, st.target.index);
+      if (navigator.vibrate) navigator.vibrate(12);
+    }, 550);
+  }
+  try { wallSvg.setPointerCapture(evt.pointerId); } catch (e) {}
+}
+
+function moveDrag(evt) {
   if (annDrag) {
     const p = toWallPoint(evt);
     const axis = annDrag.axis;
@@ -1219,7 +1347,7 @@ function onMouseMove(evt) {
   updateStudVisual(index, x);
 }
 
-function onMouseUp() {
+function endDrag() {
   if (annDrag) {
     const drag = annDrag;
     annDrag = null;
@@ -1244,61 +1372,101 @@ function onMouseUp() {
   else drawWall(lastResult);
 }
 
+function onPointerMove(evt) {
+  if (touchState && evt.pointerId === touchState.id) {
+    const st = touchState;
+    if (!st.moved) {
+      if (Math.hypot(evt.clientX - st.x, evt.clientY - st.y) <= 6) return;
+      st.moved = true;
+      clearTimeout(st.timer);
+      if (!st.consumed) startDrag(st.target);
+      else return;
+    }
+    moveDrag(evt);
+    return;
+  }
+  if (evt.pointerType !== 'mouse') return;
+  moveDrag(evt);
+}
+
+function onPointerUp(evt) {
+  if (touchState && evt.pointerId === touchState.id) {
+    const st = touchState;
+    clearTimeout(st.timer);
+    touchState = null;
+    if (st.moved) {
+      endDrag();
+      return;
+    }
+    if (st.consumed) {
+      armClickSwallow(600);
+      return;
+    }
+    handleTap(st, evt);
+    return;
+  }
+  if (evt.pointerType === 'mouse') endDrag();
+}
+
+function onPointerCancel(evt) {
+  if (touchState && evt.pointerId === touchState.id) {
+    clearTimeout(touchState.timer);
+    touchState = null;
+  }
+  endDrag();
+}
+
+function handleTap(st, evt) {
+  const t = st.target;
+  const now = performance.now();
+  if (t.kind === 'p' || t.kind === 'v' || t.kind === 'h' || t.kind === 'stud') {
+    if (
+      t.kind === 'stud' && lastTap && now - lastTap.time < 380 &&
+      lastTap.kind === 'stud' && lastTap.index === t.index
+    ) {
+      lastTap = null;
+      closeAnnMenu();
+      promptStudPosition(t.index);
+      return;
+    }
+    lastTap = { time: now, kind: t.kind, index: t.index };
+    armClickSwallow(600);
+    openAnnMenu(evt.clientX, evt.clientY, t.kind, t.index);
+    return;
+  }
+  if (t.kind === 'gap') return;
+  if (
+    lastTap && lastTap.kind === 'empty' && now - lastTap.time < 380 &&
+    Math.hypot(evt.clientX - lastTap.x, evt.clientY - lastTap.y) < 40
+  ) {
+    lastTap = null;
+    suppressClickUntil = now + 500;
+    if (!lastResult) return;
+    const p = toWallPoint(evt);
+    if (p.y < 0 || p.y > lastResult.wallHeight) return;
+    if (p.x <= 0 || p.x >= lastResult.wallWidth) return;
+    addStud(p.x);
+    return;
+  }
+  lastTap = { time: now, kind: 'empty', x: evt.clientX, y: evt.clientY };
+}
+
 function onDblClick(evt) {
   if (!lastResult) return;
+  if (performance.now() < suppressClickUntil) return;
   if (performance.now() - lastAnnPlace < 500) return;
 
-  const annP = evt.target.closest('[data-ann-p-hit]');
-  if (annP) {
-    const index = Number(annP.dataset.annPHit);
-    const pt = annotations.p[index];
-    const answer = window.prompt(
-      'Координаты точки (x, y от левого верхнего угла), мм:',
-      `${Math.round(pt.x)}, ${Math.round(pt.y)}`
-    );
-    if (answer === null) return;
-    const parts = String(answer).trim().split(/[\s,;]+/).map(Number).filter((n) => isFinite(n));
-    if (parts.length < 2) return;
-    annotations.p[index].x = Math.min(Math.max(quantize(parts[0], currentPrecision), 0), lastResult.wallWidth);
-    annotations.p[index].y = Math.min(Math.max(quantize(parts[1], currentPrecision), 0), lastResult.wallHeight);
-    saveAnnotations();
-    redrawAnnotations();
+  const target = hitTargetAt(evt.target);
+  if (target.kind === 'p') {
+    promptPointPosition(target.index);
     return;
   }
-  const annV = evt.target.closest('[data-ann-v-hit]');
-  if (annV) {
-    const index = Number(annV.dataset.annVHit);
-    const answer = window.prompt('Позиция вертикальной пометки (от левого края), мм:', Math.round(annotations.v[index].pos));
-    if (answer === null) return;
-    const value = Number(answer);
-    if (!isFinite(value)) return;
-    annotations.v[index].pos = Math.min(Math.max(quantize(value, currentPrecision), 0), lastResult.wallWidth);
-    saveAnnotations();
-    redrawAnnotations();
+  if (target.kind === 'v' || target.kind === 'h') {
+    promptMarkPosition(target.kind, target.index);
     return;
   }
-  const annH = evt.target.closest('[data-ann-h-hit]');
-  if (annH) {
-    const index = Number(annH.dataset.annHHit);
-    const answer = window.prompt('Позиция горизонтальной пометки (от верхнего края), мм:', Math.round(annotations.h[index].pos));
-    if (answer === null) return;
-    const value = Number(answer);
-    if (!isFinite(value)) return;
-    annotations.h[index].pos = Math.min(Math.max(quantize(value, currentPrecision), 0), lastResult.wallHeight);
-    saveAnnotations();
-    redrawAnnotations();
-    return;
-  }
-
-  const hit = evt.target.closest('[data-stud-index]');
-  if (hit) {
-    const index = Number(hit.dataset.studIndex);
-    const current = Math.round(lastResult.studs[index]);
-    const answer = window.prompt('Новая позиция стойки (от левого края стены), мм:', current);
-    if (answer === null) return;
-    const value = Number(answer);
-    if (!isFinite(value)) return;
-    commitStudX(index, value);
+  if (target.kind === 'stud') {
+    promptStudPosition(target.index);
     return;
   }
   const p = toWallPoint(evt);
@@ -1309,6 +1477,7 @@ function onDblClick(evt) {
 
 function onClick(evt) {
   if (annMode) return;
+  if (performance.now() < suppressClickUntil) return;
   const hit = evt.target.closest('[data-gap-hit]');
   if (!hit || !lastResult || !currentJoints) return;
   const gapIndex = Number(hit.dataset.gapHit);
@@ -1340,37 +1509,22 @@ function deleteStud(index) {
 }
 
 function onContextMenu(evt) {
-  const annP = evt.target.closest('[data-ann-p-hit]');
-  if (annP && lastResult) {
+  if (!lastResult) return;
+  const target = hitTargetAt(evt.target);
+  if (target.kind === 'p' || target.kind === 'v' || target.kind === 'h' || target.kind === 'stud') {
     evt.preventDefault();
-    openAnnMenu(evt, 'p', Number(annP.dataset.annPHit));
-    return;
+    openAnnMenu(evt.clientX, evt.clientY, target.kind, target.index);
   }
-  const annV = evt.target.closest('[data-ann-v-hit]');
-  if (annV && lastResult) {
-    evt.preventDefault();
-    openAnnMenu(evt, 'v', Number(annV.dataset.annVHit));
-    return;
-  }
-  const annH = evt.target.closest('[data-ann-h-hit]');
-  if (annH && lastResult) {
-    evt.preventDefault();
-    openAnnMenu(evt, 'h', Number(annH.dataset.annHHit));
-    return;
-  }
-  const hit = evt.target.closest('[data-stud-index]');
-  if (!hit) return;
-  evt.preventDefault();
-  deleteStud(Number(hit.dataset.studIndex));
 }
 
 const wallSvg = $('wallSvg');
-wallSvg.addEventListener('mousedown', onMouseDown);
+wallSvg.addEventListener('pointerdown', onPointerDown);
 wallSvg.addEventListener('dblclick', onDblClick);
 wallSvg.addEventListener('click', onClick);
 wallSvg.addEventListener('contextmenu', onContextMenu);
-window.addEventListener('mousemove', onMouseMove);
-window.addEventListener('mouseup', onMouseUp);
+window.addEventListener('pointermove', onPointerMove);
+window.addEventListener('pointerup', onPointerUp);
+window.addEventListener('pointercancel', onPointerCancel);
 
 applyForm(loadLast());
 renderHistory();
