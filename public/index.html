@@ -121,7 +121,24 @@
           <label class="switch"><input id="showFrame" type="checkbox" checked /><span>Показывать каркас</span></label>
           <label class="switch"><input id="showLabels" type="checkbox" checked /><span>Показывать размеры</span></label>
           <label class="switch"><input id="showStudDims" type="checkbox" checked /><span>Расстояния между стойками</span></label>
+          <label class="switch"><input id="showAnnotations" type="checkbox" checked /><span>Показывать пометки</span></label>
         </div>
+
+        <section class="block">
+          <h2>Пометки на схеме</h2>
+          <div class="chips" id="annTools">
+            <button type="button" data-add="v">＋ Вертикальная линия</button>
+            <button type="button" data-add="h">＋ Горизонтальная линия</button>
+            <button type="button" data-add="p">＋ Точка</button>
+            <button type="button" data-add="clear">Очистить пометки</button>
+          </div>
+          <p class="hint">
+            Нажмите кнопку, затем кликните по схеме — линия или точка встанет в это место.
+            На пометках показано расстояние от краёв. Пометку можно перетаскивать,
+            двойным кликом задать точное положение, правым кликом — подписать или удалить.
+            На расчёт пометки не влияют.
+          </p>
+        </section>
 
         <section class="block" id="historyBlock" style="display: none">
           <h2>Прошлые расчёты</h2>
@@ -159,6 +176,10 @@
 
         <section class="warnings" id="warnings"></section>
       </main>
+    </div>
+    <div class="annMenu" id="annMenu" hidden>
+      <button type="button" data-ann-action="text">Подпись…</button>
+      <button type="button" data-ann-action="delete">Удалить</button>
     </div>
     <script src="/app.js"></script>
   </body>

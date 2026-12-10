@@ -288,6 +288,70 @@ input[type="checkbox"] {
   cursor: ew-resize;
 }
 
+#wallSvg.dragging-h {
+  cursor: ns-resize;
+}
+
+#wallSvg.placing,
+#wallSvg.placing .annHit,
+#wallSvg.placing .studHit,
+#wallSvg.placing .gapHit {
+  cursor: crosshair;
+}
+
+.annMenu {
+  position: fixed;
+  z-index: 50;
+  min-width: 150px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px;
+  box-shadow: var(--shadow);
+}
+
+.annMenu[hidden] {
+  display: none;
+}
+
+.annMenu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.annMenu button:hover {
+  background: #0d1729;
+  color: var(--accent);
+}
+
+.annMenu button[data-ann-action="delete"]:hover {
+  color: #f87171;
+}
+
+.annHit {
+  fill: transparent;
+  cursor: move;
+}
+
+.annHit:hover {
+  fill: rgba(244, 114, 182, 0.12);
+}
+
+#annTools button.active {
+  color: #04101f;
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
+
 .studHit {
   fill: transparent;
   cursor: ew-resize;

@@ -58,6 +58,90 @@ function collectParams() {
 
 const STORAGE_KEY = 'gipso.params';
 const HISTORY_KEY = 'gipso.history';
+const ANN_KEY = 'gipso.annotations';
+
+let annotations = loadAnnotations();
+let annMode = null;
+let annDrag = null;
+let annMenuTarget = null;
+let lastAnnPlace = 0;
+let currentAnnHitW = 0;
+const ANN_COLOR = '#f472b6';
+
+function loadAnnotations() {
+  try {
+    const a = JSON.parse(localStorage.getItem(ANN_KEY) || 'null');
+    if (!a || typeof a !== 'object') return { v: [], h: [], p: [] };
+    const toMark = (m) => {
+      if (typeof m === 'number' && isFinite(m)) return { pos: m, text: '' };
+      if (m && isFinite(m.pos)) return { pos: m.pos, text: typeof m.text === 'string' ? m.text : '' };
+      return null;
+    };
+    const toPoint = (pt) => {
+      if (!pt || !isFinite(pt.x) || !isFinite(pt.y)) return null;
+      return { x: pt.x, y: pt.y, text: typeof pt.text === 'string' ? pt.text : '' };
+    };
+    return {
+      v: Array.isArray(a.v) ? a.v.map(toMark).filter(Boolean) : [],
+      h: Array.isArray(a.h) ? a.h.map(toMark).filter(Boolean) : [],
+      p: Array.isArray(a.p) ? a.p.map(toPoint).filter(Boolean) : [],
+    };
+  } catch (e) {
+    return { v: [], h: [], p: [] };
+  }
+}
+
+function saveAnnotations() {
+  try {
+    localStorage.setItem(ANN_KEY, JSON.stringify(annotations));
+  } catch (e) {}
+}
+
+function closeAnnMenu() {
+  annMenuTarget = null;
+  $('annMenu').hidden = true;
+}
+
+function openAnnMenu(evt, axis, index) {
+  annMenuTarget = { axis, index };
+  const menu = $('annMenu');
+  menu.hidden = false;
+  const left = Math.max(8, Math.min(evt.clientX, window.innerWidth - menu.offsetWidth - 8));
+  const top = Math.max(8, Math.min(evt.clientY, window.innerHeight - menu.offsetHeight - 8));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+$('annMenu').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn || !annMenuTarget) {
+    closeAnnMenu();
+    return;
+  }
+  const list = annotations[annMenuTarget.axis];
+  const mark = list && list[annMenuTarget.index];
+  if (!mark) {
+    closeAnnMenu();
+    return;
+  }
+  if (btn.dataset.annAction === 'text') {
+    const answer = window.prompt('Текст пометки:', mark.text || '');
+    if (answer !== null) {
+      mark.text = answer.trim();
+      saveAnnotations();
+      if (lastResult) drawWall(lastResult);
+    }
+  } else if (btn.dataset.annAction === 'delete') {
+    list.splice(annMenuTarget.index, 1);
+    saveAnnotations();
+    if (lastResult) drawWall(lastResult);
+  }
+  closeAnnMenu();
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#annMenu')) closeAnnMenu();
+});
 
 function readForm() {
   return {
@@ -214,6 +298,7 @@ function renderLegend(data) {
     `<span><i style="background:#64748b"></i>каркас (профиль)</span>`,
     `<span><i style="background:${PALETTE[0]}"></i>лист гипсокартона</span>`,
     `<span><i style="background:#facc15"></i>стык на середине профиля</span>`,
+    `<span><i style="background:${ANN_COLOR}"></i>пометка (на расчёт не влияет)</span>`,
   ];
   $('legend').innerHTML = items.join('');
 }
@@ -347,6 +432,8 @@ function drawWall(data) {
   currentHitW = hitW;
   currentPrecision = data.precision || 1;
 
+  drawAnnotations(svg, data, unit, pad);
+
   const dimFs = unit / 24;
   const top = svgEl('text', {
     x: W / 2, y: -pad * 0.9, 'text-anchor': 'middle',
@@ -362,6 +449,158 @@ function drawWall(data) {
   });
   left.textContent = `${fmt(H)} мм`;
   svg.appendChild(left);
+}
+
+function annLabel(svg, attrs, text) {
+  const fs = attrs['font-size'];
+  const t = svgEl('text', {
+    'text-anchor': 'middle',
+    'dominant-baseline': 'middle',
+    'font-family': 'Segoe UI, sans-serif',
+    'font-weight': 700,
+    'pointer-events': 'none',
+    fill: '#fbcfe8',
+    stroke: '#07101d',
+    'stroke-width': fs * 0.16,
+    'paint-order': 'stroke',
+    ...attrs,
+  });
+  t.textContent = text;
+  svg.appendChild(t);
+  return t;
+}
+
+function drawAnnotations(svg, data, unit, pad) {
+  if (!$('showAnnotations').checked) {
+    currentAnnHitW = 0;
+    return;
+  }
+  const W = data.wallWidth;
+  const H = data.wallHeight;
+  const fs = unit / 34;
+  const hitW = unit / 42;
+  const lineW = unit / 460;
+  const dash = `${unit / 70} ${unit / 110}`;
+  const ext = pad * 0.12;
+  const labelFs = fs * 0.85;
+  currentAnnHitW = hitW;
+
+  for (let i = 0; i < annotations.v.length; i++) {
+    const mark = annotations.v[i];
+    const x = mark.pos;
+    if (!(x >= 0 && x <= W)) continue;
+    svg.appendChild(
+      withTitle(
+        svgEl('line', {
+          x1: x, y1: -ext, x2: x, y2: H + ext,
+          stroke: ANN_COLOR, 'stroke-width': lineW,
+          'stroke-dasharray': dash, 'data-ann-v-line': i,
+        }),
+        `Вертикальная пометка · от левого края ${fmt(x)} мм · от правого края ${fmt(W - x)} мм`
+      )
+    );
+    annLabel(svg, {
+      x, y: fs * 1.4, 'font-size': labelFs, 'data-ann-v-top': i,
+    }, `${fmt(x)}`);
+    annLabel(svg, {
+      x, y: H - fs * 0.9, 'font-size': labelFs, 'data-ann-v-bottom': i,
+    }, `${fmt(W - x)}`);
+    if (mark.text) {
+      annLabel(svg, {
+        x: x + fs * 0.55, y: H / 2, 'text-anchor': 'start',
+        'font-size': labelFs, fill: '#e6edf7', 'data-ann-v-text': i,
+      }, mark.text);
+    }
+    svg.appendChild(
+      withTitle(
+        svgEl('rect', {
+          x: x - hitW / 2, y: 0, width: hitW, height: H,
+          class: 'annHit', 'data-ann-v-hit': i,
+        }),
+        'Перетащить · двойной клик — точная позиция · правый клик — подпись или удаление'
+      )
+    );
+  }
+
+  for (let i = 0; i < annotations.h.length; i++) {
+    const mark = annotations.h[i];
+    const y = mark.pos;
+    if (!(y >= 0 && y <= H)) continue;
+    svg.appendChild(
+      withTitle(
+        svgEl('line', {
+          x1: -ext, y1: y, x2: W + ext, y2: y,
+          stroke: ANN_COLOR, 'stroke-width': lineW,
+          'stroke-dasharray': dash, 'data-ann-h-line': i,
+        }),
+        `Горизонтальная пометка · от верхнего края ${fmt(y)} мм · от нижнего края ${fmt(H - y)} мм`
+      )
+    );
+    annLabel(svg, {
+      x: fs * 0.5, y, 'text-anchor': 'start', 'font-size': labelFs, 'data-ann-h-left': i,
+    }, `${fmt(y)}`);
+    annLabel(svg, {
+      x: W - fs * 0.5, y, 'text-anchor': 'end', 'font-size': labelFs, 'data-ann-h-right': i,
+    }, `${fmt(H - y)}`);
+    if (mark.text) {
+      annLabel(svg, {
+        x: W / 2, y: y - fs * 0.6,
+        'font-size': labelFs, fill: '#e6edf7', 'data-ann-h-text': i,
+      }, mark.text);
+    }
+    svg.appendChild(
+      withTitle(
+        svgEl('rect', {
+          x: 0, y: y - hitW / 2, width: W, height: hitW,
+          class: 'annHit', 'data-ann-h-hit': i,
+        }),
+        'Перетащить · двойной клик — точная позиция · правый клик — подпись или удаление'
+      )
+    );
+  }
+
+  const pointR = unit / 150;
+  for (let i = 0; i < annotations.p.length; i++) {
+    const pt = annotations.p[i];
+    if (!pt || !(pt.x >= 0 && pt.x <= W && pt.y >= 0 && pt.y <= H)) continue;
+    const { x, y } = pt;
+    svg.appendChild(
+      withTitle(
+        svgEl('circle', {
+          cx: x, cy: y, r: pointR, 'data-ann-p': i,
+          fill: ANN_COLOR, stroke: '#07101d', 'stroke-width': pointR * 0.42,
+        }),
+        `Точка · от левого края ${fmt(x)} мм · от правого края ${fmt(W - x)} мм · от верхнего края ${fmt(y)} мм · от нижнего края ${fmt(H - y)} мм`
+      )
+    );
+    annLabel(svg, {
+      x: x + fs * 0.85, y, 'text-anchor': 'start', 'font-size': labelFs, 'data-ann-p-right': i,
+    }, `${fmt(x)}`);
+    annLabel(svg, {
+      x: x - fs * 0.85, y, 'text-anchor': 'end', 'font-size': labelFs, 'data-ann-p-left': i,
+    }, `${fmt(W - x)}`);
+    annLabel(svg, {
+      x, y: y - fs * 0.95, 'font-size': labelFs * 0.92, 'data-ann-p-top': i,
+    }, `${fmt(y)}`);
+    annLabel(svg, {
+      x, y: y + fs * 1.45, 'font-size': labelFs * 0.92, 'data-ann-p-bottom': i,
+    }, `${fmt(H - y)}`);
+    if (pt.text) {
+      annLabel(svg, {
+        x, y: y + fs * 2.9,
+        'font-size': labelFs, fill: '#e6edf7', 'data-ann-p-text': i,
+      }, pt.text);
+    }
+    svg.appendChild(
+      withTitle(
+        svgEl('circle', {
+          cx: x, cy: y, r: hitW * 0.9,
+          class: 'annHit', 'data-ann-p-hit': i,
+        }),
+        'Перетащить · двойной клик — точные координаты · правый клик — подпись или удаление'
+      )
+    );
+  }
 }
 
 function renderCutList(data) {
@@ -440,6 +679,43 @@ $('clearHistory').addEventListener('click', () => {
 $('showFrame').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showLabels').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showStudDims').addEventListener('change', () => lastResult && drawWall(lastResult));
+$('showAnnotations').addEventListener('change', () => lastResult && drawWall(lastResult));
+
+function setAnnMode(mode) {
+  annMode = mode;
+  const svg = $('wallSvg');
+  svg.classList.toggle('placing', !!mode);
+  $('annTools').querySelectorAll('button').forEach((btn) => {
+    const add = btn.dataset.add;
+    btn.classList.toggle('active', add === mode);
+  });
+}
+
+$('annTools').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const add = btn.dataset.add;
+  if (add === 'clear') {
+    if (!annotations.v.length && !annotations.h.length && !annotations.p.length) return;
+    if (!window.confirm('Удалить все пометки на схеме?')) return;
+    annotations = { v: [], h: [], p: [] };
+    saveAnnotations();
+    setAnnMode(null);
+    if (lastResult) drawWall(lastResult);
+    return;
+  }
+  if (annMode !== add && !$('showAnnotations').checked) {
+    $('showAnnotations').checked = true;
+    if (lastResult) drawWall(lastResult);
+  }
+  setAnnMode(annMode === add ? null : add);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (annMode) setAnnMode(null);
+  if (!$('annMenu').hidden) closeAnnMenu();
+});
 
 $('precision').addEventListener('change', run);
 
@@ -544,7 +820,134 @@ function updateGapLabel(gapIndex) {
   }
 }
 
+function placeAnnotation(axis, point) {
+  if (!lastResult) return;
+  const W = lastResult.wallWidth;
+  const H = lastResult.wallHeight;
+  if (point.x < 0 || point.x > W || point.y < 0 || point.y > H) return;
+  if (axis === 'p') {
+    annotations.p.push({
+      x: Math.min(Math.max(quantize(point.x, currentPrecision), 0), W),
+      y: Math.min(Math.max(quantize(point.y, currentPrecision), 0), H),
+      text: '',
+    });
+  } else {
+    const limit = axis === 'v' ? W : H;
+    const value = Math.min(Math.max(quantize(point[axis === 'v' ? 'x' : 'y'], currentPrecision), 0), limit);
+    annotations[axis].push({ pos: value, text: '' });
+    annotations[axis].sort((a, b) => a.pos - b.pos);
+  }
+  saveAnnotations();
+  lastAnnPlace = performance.now();
+  setAnnMode(null);
+  drawWall(lastResult);
+}
+
+function updateAnnVisual() {
+  if (!annDrag || !lastResult) return;
+  const svg = $('wallSvg');
+  const val = annDrag.value;
+  const W = lastResult.wallWidth;
+  const H = lastResult.wallHeight;
+  const fs = Math.min(W, H) / 34;
+  const i = annDrag.index;
+  if (annDrag.axis === 'p') {
+    const px = annDrag.x;
+    const py = annDrag.y;
+    const circle = svg.querySelector(`[data-ann-p="${i}"]`);
+    if (circle) { circle.setAttribute('cx', px); circle.setAttribute('cy', py); }
+    const hit = svg.querySelector(`[data-ann-p-hit="${i}"]`);
+    if (hit) { hit.setAttribute('cx', px); hit.setAttribute('cy', py); }
+    const right = svg.querySelector(`[data-ann-p-right="${i}"]`);
+    if (right) {
+      right.setAttribute('x', px + fs * 0.85);
+      right.setAttribute('y', py);
+      right.textContent = fmt(px);
+    }
+    const left = svg.querySelector(`[data-ann-p-left="${i}"]`);
+    if (left) {
+      left.setAttribute('x', px - fs * 0.85);
+      left.setAttribute('y', py);
+      left.textContent = fmt(W - px);
+    }
+    const top = svg.querySelector(`[data-ann-p-top="${i}"]`);
+    if (top) {
+      top.setAttribute('x', px);
+      top.setAttribute('y', py - fs * 0.95);
+      top.textContent = fmt(py);
+    }
+    const bottom = svg.querySelector(`[data-ann-p-bottom="${i}"]`);
+    if (bottom) {
+      bottom.setAttribute('x', px);
+      bottom.setAttribute('y', py + fs * 1.45);
+      bottom.textContent = fmt(H - py);
+    }
+    const text = svg.querySelector(`[data-ann-p-text="${i}"]`);
+    if (text) {
+      text.setAttribute('x', px);
+      text.setAttribute('y', py + fs * 2.9);
+    }
+    return;
+  }
+  if (annDrag.axis === 'v') {
+    const line = svg.querySelector(`[data-ann-v-line="${i}"]`);
+    if (line) { line.setAttribute('x1', val); line.setAttribute('x2', val); }
+    const top = svg.querySelector(`[data-ann-v-top="${i}"]`);
+    if (top) { top.setAttribute('x', val); top.textContent = fmt(val); }
+    const bottom = svg.querySelector(`[data-ann-v-bottom="${i}"]`);
+    if (bottom) { bottom.setAttribute('x', val); bottom.textContent = fmt(W - val); }
+    const hit = svg.querySelector(`[data-ann-v-hit="${i}"]`);
+    if (hit) hit.setAttribute('x', val - currentAnnHitW / 2);
+    const text = svg.querySelector(`[data-ann-v-text="${i}"]`);
+    if (text) text.setAttribute('x', val + fs * 0.55);
+  } else {
+    const line = svg.querySelector(`[data-ann-h-line="${i}"]`);
+    if (line) { line.setAttribute('y1', val); line.setAttribute('y2', val); }
+    const left = svg.querySelector(`[data-ann-h-left="${i}"]`);
+    if (left) { left.setAttribute('y', val); left.textContent = fmt(val); }
+    const right = svg.querySelector(`[data-ann-h-right="${i}"]`);
+    if (right) { right.setAttribute('y', val); right.textContent = fmt(H - val); }
+    const hit = svg.querySelector(`[data-ann-h-hit="${i}"]`);
+    if (hit) hit.setAttribute('y', val - currentAnnHitW / 2);
+    const text = svg.querySelector(`[data-ann-h-text="${i}"]`);
+    if (text) text.setAttribute('y', val - fs * 0.6);
+  }
+}
+
 function onMouseDown(evt) {
+  if (evt.button !== 0) return;
+  if (annMode) {
+    evt.preventDefault();
+    placeAnnotation(annMode, toWallPoint(evt));
+    return;
+  }
+  const annP = evt.target.closest('[data-ann-p-hit]');
+  if (annP && lastResult) {
+    evt.preventDefault();
+    const index = Number(annP.dataset.annPHit);
+    const pt = annotations.p[index];
+    annDrag = { axis: 'p', index, x: pt.x, y: pt.y, startX: pt.x, startY: pt.y, moved: false };
+    $('wallSvg').classList.add('dragging');
+    return;
+  }
+  const annV = evt.target.closest('[data-ann-v-hit]');
+  if (annV && lastResult) {
+    evt.preventDefault();
+    const index = Number(annV.dataset.annVHit);
+    const value = annotations.v[index].pos;
+    annDrag = { axis: 'v', index, value, start: value, moved: false };
+    $('wallSvg').classList.add('dragging');
+    return;
+  }
+  const annH = evt.target.closest('[data-ann-h-hit]');
+  if (annH && lastResult) {
+    evt.preventDefault();
+    const index = Number(annH.dataset.annHHit);
+    const value = annotations.h[index].pos;
+    annDrag = { axis: 'h', index, value, start: value, moved: false };
+    $('wallSvg').classList.add('dragging-h');
+    return;
+  }
   const hit = evt.target.closest('[data-stud-index]');
   if (!hit || !currentJoints) return;
   evt.preventDefault();
@@ -555,6 +958,25 @@ function onMouseDown(evt) {
 }
 
 function onMouseMove(evt) {
+  if (annDrag) {
+    const p = toWallPoint(evt);
+    const axis = annDrag.axis;
+    const W = lastResult.wallWidth;
+    const H = lastResult.wallHeight;
+    if (axis === 'p') {
+      annDrag.x = Math.min(Math.max(quantize(p.x, currentPrecision), 0), W);
+      annDrag.y = Math.min(Math.max(quantize(p.y, currentPrecision), 0), H);
+      annDrag.moved = Math.abs(annDrag.x - annDrag.startX) > 0.01
+        || Math.abs(annDrag.y - annDrag.startY) > 0.01;
+    } else {
+      const limit = axis === 'v' ? W : H;
+      const raw = axis === 'v' ? p.x : p.y;
+      annDrag.value = Math.min(Math.max(quantize(raw, currentPrecision), 0), limit);
+      annDrag.moved = Math.abs(annDrag.value - annDrag.start) > 0.01;
+    }
+    updateAnnVisual();
+    return;
+  }
   if (!dragging) return;
   const index = dragging.index;
   const left = currentJoints[index];
@@ -569,6 +991,22 @@ function onMouseMove(evt) {
 }
 
 function onMouseUp() {
+  if (annDrag) {
+    const drag = annDrag;
+    annDrag = null;
+    $('wallSvg').classList.remove('dragging', 'dragging-h');
+    if (drag.moved) {
+      if (drag.axis === 'p') {
+        annotations.p[drag.index].x = drag.x;
+        annotations.p[drag.index].y = drag.y;
+      } else {
+        annotations[drag.axis][drag.index].pos = drag.value;
+      }
+      saveAnnotations();
+    }
+    if (lastResult) drawWall(lastResult);
+    return;
+  }
   if (!dragging) return;
   const { index, x, startX, moved } = dragging;
   dragging = null;
@@ -579,6 +1017,50 @@ function onMouseUp() {
 
 function onDblClick(evt) {
   if (!lastResult) return;
+  if (performance.now() - lastAnnPlace < 500) return;
+
+  const annP = evt.target.closest('[data-ann-p-hit]');
+  if (annP) {
+    const index = Number(annP.dataset.annPHit);
+    const pt = annotations.p[index];
+    const answer = window.prompt(
+      'Координаты точки (x, y от левого верхнего угла), мм:',
+      `${Math.round(pt.x)}, ${Math.round(pt.y)}`
+    );
+    if (answer === null) return;
+    const parts = String(answer).trim().split(/[\s,;]+/).map(Number).filter((n) => isFinite(n));
+    if (parts.length < 2) return;
+    annotations.p[index].x = Math.min(Math.max(quantize(parts[0], currentPrecision), 0), lastResult.wallWidth);
+    annotations.p[index].y = Math.min(Math.max(quantize(parts[1], currentPrecision), 0), lastResult.wallHeight);
+    saveAnnotations();
+    drawWall(lastResult);
+    return;
+  }
+  const annV = evt.target.closest('[data-ann-v-hit]');
+  if (annV) {
+    const index = Number(annV.dataset.annVHit);
+    const answer = window.prompt('Позиция вертикальной пометки (от левого края), мм:', Math.round(annotations.v[index].pos));
+    if (answer === null) return;
+    const value = Number(answer);
+    if (!isFinite(value)) return;
+    annotations.v[index].pos = Math.min(Math.max(quantize(value, currentPrecision), 0), lastResult.wallWidth);
+    saveAnnotations();
+    drawWall(lastResult);
+    return;
+  }
+  const annH = evt.target.closest('[data-ann-h-hit]');
+  if (annH) {
+    const index = Number(annH.dataset.annHHit);
+    const answer = window.prompt('Позиция горизонтальной пометки (от верхнего края), мм:', Math.round(annotations.h[index].pos));
+    if (answer === null) return;
+    const value = Number(answer);
+    if (!isFinite(value)) return;
+    annotations.h[index].pos = Math.min(Math.max(quantize(value, currentPrecision), 0), lastResult.wallHeight);
+    saveAnnotations();
+    drawWall(lastResult);
+    return;
+  }
+
   const hit = evt.target.closest('[data-stud-index]');
   if (hit) {
     const index = Number(hit.dataset.studIndex);
@@ -597,6 +1079,7 @@ function onDblClick(evt) {
 }
 
 function onClick(evt) {
+  if (annMode) return;
   const hit = evt.target.closest('[data-gap-hit]');
   if (!hit || !lastResult || !currentJoints) return;
   const gapIndex = Number(hit.dataset.gapHit);
@@ -628,6 +1111,24 @@ function deleteStud(index) {
 }
 
 function onContextMenu(evt) {
+  const annP = evt.target.closest('[data-ann-p-hit]');
+  if (annP && lastResult) {
+    evt.preventDefault();
+    openAnnMenu(evt, 'p', Number(annP.dataset.annPHit));
+    return;
+  }
+  const annV = evt.target.closest('[data-ann-v-hit]');
+  if (annV && lastResult) {
+    evt.preventDefault();
+    openAnnMenu(evt, 'v', Number(annV.dataset.annVHit));
+    return;
+  }
+  const annH = evt.target.closest('[data-ann-h-hit]');
+  if (annH && lastResult) {
+    evt.preventDefault();
+    openAnnMenu(evt, 'h', Number(annH.dataset.annHHit));
+    return;
+  }
   const hit = evt.target.closest('[data-stud-index]');
   if (!hit) return;
   evt.preventDefault();
