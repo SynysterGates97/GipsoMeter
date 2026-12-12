@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Раскрой гипсокартона</title>
-    <link rel="stylesheet" href="/styles.css?v=8" />
+    <link rel="stylesheet" href="/styles.css?v=9" />
   </head>
   <body>
     <div class="app">
@@ -83,6 +83,25 @@
               <span>Свои позиции стоек, мм (через запятую — необязательно)</span>
               <input id="positions" type="text" placeholder="например: 400, 800, 1200, 1800, 2400" />
             </label>
+          </section>
+
+          <section class="block">
+            <h2>Саморезы</h2>
+            <div class="grid">
+              <label>
+                <span>Расстояние между саморезами, мм</span>
+                <input id="screwSpacing" type="number" min="20" step="10" value="250" />
+              </label>
+              <label>
+                <span>Вес одного, г (необязательно)</span>
+                <input id="screwWeight" type="number" min="0" step="0.1" placeholder="например 1,2" />
+              </label>
+            </div>
+            <p class="hint">
+              Один ряд на каждый лист, примыкающий к профилю. Если на стойке
+              стыкуются два листа — два ряда. В ряду минимум 2 самореза,
+              далее через заданный шаг.
+            </p>
           </section>
 
           <section class="block">
@@ -172,6 +191,12 @@
           <div class="cutList" id="cutList"></div>
         </section>
 
+        <section class="card" id="screwsCard">
+          <div class="cardHead"><h2>Саморезы</h2></div>
+          <div class="screwGrid" id="screws"></div>
+          <p class="hint" id="screwsHint"></p>
+        </section>
+
         <section class="card" id="sheetsCard">
           <div class="cardHead"><h2>Раскрой листов</h2></div>
           <div class="sheets" id="sheets"></div>
@@ -190,6 +215,6 @@
       <button type="button" data-ann-action="text">Подпись…</button>
       <button type="button" data-ann-action="delete">Удалить</button>
     </div>
-    <script src="/app.js?v=8"></script>
+    <script src="/app.js?v=9"></script>
   </body>
 </html>

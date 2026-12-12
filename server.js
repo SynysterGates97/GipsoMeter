@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { calculate } = require('./lib/optimizer');
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 12502;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const MIME = {

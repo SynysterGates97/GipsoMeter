@@ -205,6 +205,12 @@ input[type="checkbox"] {
   margin-bottom: 20px;
 }
 
+.screwGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
 .stat {
   background: linear-gradient(160deg, var(--panel-2), #0b1424);
   border: 1px solid var(--border);
@@ -565,6 +571,10 @@ input[type="checkbox"] {
     gap: 10px;
     margin-bottom: 14px;
   }
+  .screwGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
   .stat {
     padding: 12px 14px;
   }
@@ -624,6 +634,9 @@ input[type="checkbox"] {
     padding: 12px;
   }
   .summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .screwGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .stat .val {

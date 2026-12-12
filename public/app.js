@@ -240,6 +240,8 @@ function readForm() {
     objective: $('objective').value,
     coefficient: $('coefficient').value,
     evenDistribute: $('evenDistribute').checked,
+    screwSpacing: $('screwSpacing').value,
+    screwWeight: $('screwWeight').value,
   };
 }
 
@@ -248,6 +250,7 @@ function applyForm(p) {
   const ids = [
     'wallWidth', 'wallHeight', 'sheetWidth', 'sheetLength', 'guideWidth',
     'studWidth', 'studSpacing', 'positions', 'precision', 'objective', 'coefficient',
+    'screwSpacing', 'screwWeight',
   ];
   for (const id of ids) {
     if (p[id] !== undefined && p[id] !== null) $(id).value = p[id];
@@ -356,6 +359,7 @@ function render(data) {
   drawWall(data);
   renderCutList(data);
   renderSheets(data);
+  renderScrews(data);
   renderWarnings(data);
 }
 
@@ -713,6 +717,58 @@ function renderCutList(data) {
     .join('');
 }
 
+function screwsPerRow(height, spacing) {
+  return Math.max(2, Math.ceil(height / spacing - 1e-9));
+}
+
+function calcScrews(data, spacing, weight) {
+  const step = isFinite(spacing) && spacing >= 20 ? spacing : 250;
+  const eps = 0.51;
+  let total = 0;
+  let rows = 0;
+  for (const piece of data.pieces) {
+    const x0 = piece.x;
+    const x1 = piece.x + piece.width;
+    const perRow = screwsPerRow(piece.height, step);
+    for (const joint of data.joints) {
+      if (joint >= x0 - eps && joint <= x1 + eps) {
+        total += perRow;
+        rows += 1;
+      }
+    }
+  }
+  const mass = isFinite(weight) && weight > 0 ? (total * weight) / 1000 : 0;
+  return { total, rows, spacing: step, mass };
+}
+
+function fmtMass(kg) {
+  if (kg < 1) return `${Math.round(kg * 1000)} г`;
+  return `${Math.round(kg * 100) / 100} кг`;
+}
+
+function renderScrews(data) {
+  if (!data) return;
+  const weight = Number($('screwWeight').value);
+  const r = calcScrews(data, Number($('screwSpacing').value), weight);
+  const items = [
+    { val: `${r.total} шт`, lbl: 'Всего саморезов' },
+    { val: `${r.rows}`, lbl: 'Рядов саморезов' },
+    { val: `${fmt(r.spacing)} мм`, lbl: 'Шаг саморезов' },
+  ];
+  if (r.mass > 0) {
+    items.push({ val: fmtMass(r.mass), lbl: 'Общий вес саморезов' });
+  }
+  $('screws').innerHTML = items
+    .map((it) => `<div class="stat"><div class="val">${it.val}</div><div class="lbl">${it.lbl}</div></div>`)
+    .join('');
+  const weightNote = r.mass > 0
+    ? `Вес: ${r.total} шт × ${fmt(weight)} г. `
+    : 'Укажите вес одного самореза, чтобы увидеть общий вес. ';
+  $('screwsHint').textContent =
+    weightNote +
+    'Учтены все вертикальные профили, к которым крепятся листы, включая края стены.';
+}
+
 function renderSheets(data) {
   const wrap = $('sheets');
   wrap.innerHTML = '';
@@ -990,6 +1046,12 @@ $('showFrame').addEventListener('change', () => lastResult && drawWall(lastResul
 $('showLabels').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showStudDims').addEventListener('change', () => lastResult && drawWall(lastResult));
 $('showAnnotations').addEventListener('change', () => lastResult && redrawAnnotations());
+
+for (const id of ['screwSpacing', 'screwWeight']) {
+  $(id).addEventListener('input', () => {
+    if (lastResult) renderScrews(lastResult);
+  });
+}
 
 function setAnnMode(mode) {
   annMode = mode;
