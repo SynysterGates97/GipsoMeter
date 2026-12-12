@@ -467,7 +467,7 @@ input[type="checkbox"] {
 
 .sheets {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 16px;
 }
 
@@ -501,6 +501,29 @@ input[type="checkbox"] {
   font-size: 11px;
   line-height: 1.4;
   color: #f9a8d4;
+}
+
+.sheetPieces {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #cbd5e1;
+  text-align: left;
+}
+
+.sheetPieces span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetPieces b {
+  color: #e6edf7;
 }
 
 .warnings {

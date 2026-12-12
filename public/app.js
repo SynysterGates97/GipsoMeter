@@ -35,6 +35,102 @@ function fmt(n) {
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
 }
 
+function textWidth(text, fs) {
+  return String(text).length * fs * 0.62 + fs * 0.36;
+}
+
+function labelBox(x, y, text, fs, anchor) {
+  const w = textWidth(text, fs);
+  const h = fs * 1.45;
+  const left = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+  return { x: left, y: y - h / 2, w, h };
+}
+
+function makeLabelField(bounds) {
+  const placed = [];
+  const intersects = (a, b) =>
+    a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const field = {
+    bounds,
+    placed,
+    addRect(rect) {
+      placed.push(rect);
+    },
+    free(rect) {
+      if (
+        rect.x < bounds.x || rect.y < bounds.y ||
+        rect.x + rect.w > bounds.x + bounds.w ||
+        rect.y + rect.h > bounds.y + bounds.h
+      ) return false;
+      return !placed.some((p) => intersects(rect, p));
+    },
+  };
+  return field;
+}
+
+function clampLabelPos(field, x, y, text, fs, anchor, bounds) {
+  const b = bounds || (field && field.bounds);
+  if (!b) return { x, y };
+  const w = textWidth(text, fs);
+  const h = fs * 1.45;
+  const pad = fs * 0.12;
+  const minLeft = b.x + pad;
+  const maxLeft = b.x + b.w - w - pad;
+  let left = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+  left = minLeft > maxLeft ? (b.x + b.w - w) / 2 : Math.min(Math.max(left, minLeft), maxLeft);
+  let top = Math.min(Math.max(y - h / 2, b.y + pad), b.y + b.h - h - pad);
+  if (b.y + b.h - h - pad < b.y + pad) top = y - h / 2;
+  const nx = anchor === 'start' ? left : anchor === 'end' ? left + w : left + w / 2;
+  return { x: nx, y: top + h / 2 };
+}
+
+function placeLabel(field, x, y, text, fs, anchor, opts) {
+  const o = opts || {};
+  const maxSteps = o.maxSteps === undefined ? 2 : o.maxSteps;
+  const stepX = fs * (o.stepX || 1.2);
+  const stepY = fs * (o.stepY || 1.5);
+  const bounds = o.bounds || (field && field.bounds);
+  const candidates = [{ dx: 0, dy: 0 }];
+  if (maxSteps > 0) {
+    const dirs = [
+      [1, 0], [-1, 0], [0, 1], [0, -1],
+      [1, 1], [-1, 1], [1, -1], [-1, -1],
+    ];
+    for (let r = 1; r <= maxSteps; r++) {
+      for (const [ux, uy] of dirs) candidates.push({ dx: ux * stepX * r, dy: uy * stepY * r });
+    }
+  }
+  let chosen = null;
+  for (const c of candidates) {
+    const pos = clampLabelPos(field, x + c.dx, y + c.dy, text, fs, anchor, bounds);
+    const rect = labelBox(pos.x, pos.y, text, fs, anchor);
+    if (!field || field.free(rect)) {
+      chosen = { x: pos.x, y: pos.y, rect, moved: c.dx !== 0 || c.dy !== 0 };
+      break;
+    }
+  }
+  if (!chosen && maxSteps > 0) {
+    for (let r = maxSteps + 1; r <= maxSteps + 12 && !chosen; r++) {
+      for (let a = 0; a < 16 && !chosen; a++) {
+        const ang = (a * Math.PI) / 8;
+        const dx = Math.cos(ang) * stepX * r;
+        const dy = Math.sin(ang) * stepY * r;
+        const pos = clampLabelPos(field, x + dx, y + dy, text, fs, anchor, bounds);
+        const rect = labelBox(pos.x, pos.y, text, fs, anchor);
+        if (!field || field.free(rect)) {
+          chosen = { x: pos.x, y: pos.y, rect, moved: true };
+        }
+      }
+    }
+  }
+  if (!chosen) {
+    const pos = clampLabelPos(field, x, y, text, fs, anchor, bounds);
+    chosen = { x: pos.x, y: pos.y, rect: labelBox(pos.x, pos.y, text, fs, anchor), moved: false };
+  }
+  if (field) field.addRect(chosen.rect);
+  return chosen;
+}
+
 function collectParams() {
   const raw = $('positions').value.trim();
   const positions = raw
@@ -397,12 +493,30 @@ function drawWall(data) {
   const pad = Math.max(W, H) * 0.14;
   svg.setAttribute('viewBox', `${-pad} ${-pad} ${W + 2 * pad} ${H + 2 * pad}`);
   svg.innerHTML = '';
+  const labelField = makeLabelField({
+    x: -pad * 0.97, y: -pad * 0.97,
+    w: W + 1.94 * pad, h: H + 1.94 * pad,
+  });
 
   const unit = Math.min(W, H);
+  const dimFs = unit / 24;
+  const topDimText = `${fmt(W)} мм`;
+  const topDimW = textWidth(topDimText, dimFs);
+  labelField.addRect({
+    x: W / 2 - topDimW / 2, y: -pad * 0.72 - dimFs * 0.72,
+    w: topDimW, h: dimFs * 1.45,
+  });
+  const leftDimText = `${fmt(H)} мм`;
+  const leftDimW = textWidth(leftDimText, dimFs);
+  labelField.addRect({
+    x: -pad * 0.35 - dimFs * 0.72, y: H / 2 - leftDimW / 2,
+    w: dimFs * 1.45, h: leftDimW,
+  });
+
   const showLabels = $('showLabels').checked;
+  const pieceLabels = [];
   const showFrame = $('showFrame').checked;
   const showStudDims = $('showStudDims').checked;
-  const fs = unit / 34;
 
   svg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, rx: unit / 200, fill: '#0b1220', stroke: '#334155', 'stroke-width': unit / 250 }));
 
@@ -415,23 +529,36 @@ function drawWall(data) {
         stroke: '#07101d', 'stroke-width': unit / 420,
       })
     );
-    if (showLabels && p.width > W * 0.09 && p.height > H * 0.09) {
-      const cx = p.x + p.width / 2;
-      const cy = p.y + p.height / 2;
+    const text = `${fmt(p.width)}×${fmt(p.height)}`;
+    const charW = text.length * 0.62 + 0.36;
+    const fitFs = Math.min(unit / 34, (p.width * 0.9) / charW, (p.height * 0.9) / 1.45);
+    if (showLabels && fitFs > unit / 260) {
+      const pos = placeLabel(
+        labelField, p.x + p.width / 2, p.y + p.height / 2, text, fitFs, 'middle',
+        { maxSteps: 0, bounds: { x: p.x, y: p.y, w: p.width, h: p.height } }
+      );
       const t = svgEl('text', {
-        x: cx, y: cy, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
-        fill: '#07101d', 'font-size': fs, 'font-weight': 700,
+        x: pos.x, y: pos.y, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+        fill: '#07101d', 'font-size': fitFs, 'font-weight': 700,
         'font-family': 'Segoe UI, sans-serif',
       });
-      t.textContent = `${fmt(p.width)}×${fmt(p.height)}`;
-      svg.appendChild(t);
-      const sub = svgEl('text', {
-        x: cx, y: cy + fs * 1.2, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
-        fill: 'rgba(7,16,29,0.65)', 'font-size': fs * 0.62,
-        'font-family': 'Segoe UI, sans-serif',
-      });
-      sub.textContent = `лист ${p.sheet}`;
-      svg.appendChild(sub);
+      t.textContent = text;
+      pieceLabels.push(t);
+      const subText = `лист ${p.sheet}`;
+      const subFs = fitFs * 0.62;
+      if (p.height > fitFs * 3.3) {
+        const subPos = placeLabel(
+          labelField, pos.x, pos.y + fitFs * 1.15, subText, subFs, 'middle',
+          { maxSteps: 0, bounds: { x: p.x, y: p.y, w: p.width, h: p.height } }
+        );
+        const sub = svgEl('text', {
+          x: subPos.x, y: subPos.y, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+          fill: 'rgba(7,16,29,0.65)', 'font-size': subFs,
+          'font-family': 'Segoe UI, sans-serif',
+        });
+        sub.textContent = subText;
+        pieceLabels.push(sub);
+      }
     }
   }
 
@@ -466,6 +593,8 @@ function drawWall(data) {
     svg.appendChild(frame);
   }
 
+  for (const el of pieceLabels) svg.appendChild(el);
+
   const dLen = pad * 0.42;
   if (showStudDims) {
     for (let i = 0; i < data.joints.length; i++) {
@@ -491,13 +620,18 @@ function drawWall(data) {
           'Клик — изменить расстояние между профилями'
         )
       );
+      const labelText = fmt(gap);
+      const labelFs = Math.min(unit / 30, gap * 0.5);
+      const labelPos = placeLabel(
+        labelField, (a + b) / 2, -dLen * 0.62, labelText, labelFs, 'middle', { maxSteps: 2 }
+      );
       const label = svgEl('text', {
-        x: (a + b) / 2, y: -dLen * 0.62, 'text-anchor': 'middle',
-        fill: '#9fb3d1', 'font-size': Math.min(unit / 30, gap * 0.5),
+        x: labelPos.x, y: labelPos.y, 'text-anchor': 'middle',
+        fill: '#9fb3d1', 'font-size': labelFs,
         'font-family': 'Segoe UI, sans-serif', 'pointer-events': 'none',
         'data-gap-label': i,
       });
-      label.textContent = fmt(gap);
+      label.textContent = labelText;
       svg.appendChild(label);
     }
   }
@@ -520,14 +654,13 @@ function drawWall(data) {
   currentHitW = hitW;
   currentPrecision = data.precision || 1;
 
-  drawAnnotations(svg, data, unit, pad);
+  drawAnnotations(svg, data, unit, pad, labelField);
 
-  const dimFs = unit / 24;
   const top = svgEl('text', {
-    x: W / 2, y: -pad * 0.9, 'text-anchor': 'middle',
+    x: W / 2, y: -pad * 0.72, 'text-anchor': 'middle',
     fill: '#8ba0bf', 'font-size': dimFs, 'font-family': 'Segoe UI, sans-serif',
   });
-  top.textContent = `${fmt(W)} мм`;
+  top.textContent = topDimText;
   svg.appendChild(top);
 
   const left = svgEl('text', {
@@ -535,7 +668,7 @@ function drawWall(data) {
     fill: '#8ba0bf', 'font-size': dimFs, 'font-family': 'Segoe UI, sans-serif',
     transform: `rotate(-90 ${-pad * 0.35} ${H / 2})`,
   });
-  left.textContent = `${fmt(H)} мм`;
+  left.textContent = leftDimText;
   svg.appendChild(left);
 }
 
@@ -558,7 +691,20 @@ function annLabel(svg, attrs, text) {
   return t;
 }
 
-function drawAnnotations(svg, data, unit, pad) {
+function annLabelAt(svg, field, x, y, text, fs, anchor, attrs, opts) {
+  const pos = placeLabel(
+    field, x, y, text, fs, anchor || 'middle', opts || { maxSteps: 2 }
+  );
+  return annLabel(svg, {
+    x: pos.x,
+    y: pos.y,
+    'text-anchor': anchor || 'middle',
+    'font-size': fs,
+    ...(attrs || {}),
+  }, text);
+}
+
+function drawAnnotations(svg, data, unit, pad, field) {
   if (!$('showAnnotations').checked) {
     currentAnnHitW = 0;
     return;
@@ -587,17 +733,16 @@ function drawAnnotations(svg, data, unit, pad) {
         `Вертикальная пометка · от левого края ${fmt(x)} мм · от правого края ${fmt(W - x)} мм`
       )
     );
-    annLabel(svg, {
-      x, y: fs * 1.4, 'font-size': labelFs, 'data-ann-v-top': i,
-    }, `${fmt(x)}`);
-    annLabel(svg, {
-      x, y: H - fs * 0.9, 'font-size': labelFs, 'data-ann-v-bottom': i,
-    }, `${fmt(W - x)}`);
+    annLabelAt(svg, field, x, fs * 1.4, `${fmt(x)}`, labelFs, 'middle', {
+      'data-ann-v-top': i,
+    });
+    annLabelAt(svg, field, x, H - fs * 0.9, `${fmt(W - x)}`, labelFs, 'middle', {
+      'data-ann-v-bottom': i,
+    });
     if (mark.text) {
-      annLabel(svg, {
-        x: x + fs * 0.55, y: H / 2, 'text-anchor': 'start',
-        'font-size': labelFs, fill: '#e6edf7', 'data-ann-v-text': i,
-      }, mark.text);
+      annLabelAt(svg, field, x + fs * 0.55, H / 2, mark.text, labelFs, 'start', {
+        fill: '#e6edf7', 'data-ann-v-text': i,
+      }, { maxSteps: 3 });
     }
     svg.appendChild(
       withTitle(
@@ -624,17 +769,16 @@ function drawAnnotations(svg, data, unit, pad) {
         `Горизонтальная пометка · от верхнего края ${fmt(y)} мм · от нижнего края ${fmt(H - y)} мм`
       )
     );
-    annLabel(svg, {
-      x: fs * 0.5, y, 'text-anchor': 'start', 'font-size': labelFs, 'data-ann-h-left': i,
-    }, `${fmt(y)}`);
-    annLabel(svg, {
-      x: W - fs * 0.5, y, 'text-anchor': 'end', 'font-size': labelFs, 'data-ann-h-right': i,
-    }, `${fmt(H - y)}`);
+    annLabelAt(svg, field, fs * 0.5, y, `${fmt(y)}`, labelFs, 'start', {
+      'data-ann-h-left': i,
+    });
+    annLabelAt(svg, field, W - fs * 0.5, y, `${fmt(H - y)}`, labelFs, 'end', {
+      'data-ann-h-right': i,
+    });
     if (mark.text) {
-      annLabel(svg, {
-        x: W / 2, y: y - fs * 0.6,
-        'font-size': labelFs, fill: '#e6edf7', 'data-ann-h-text': i,
-      }, mark.text);
+      annLabelAt(svg, field, W / 2, y - fs * 0.6, mark.text, labelFs, 'middle', {
+        fill: '#e6edf7', 'data-ann-h-text': i,
+      }, { maxSteps: 3 });
     }
     svg.appendChild(
       withTitle(
@@ -678,23 +822,23 @@ function drawAnnotations(svg, data, unit, pad) {
         `Точка · от левого края ${fmt(x)} мм · от правого края ${fmt(W - x)} мм · от верхнего края ${fmt(y)} мм · от нижнего края ${fmt(H - y)} мм`
       )
     );
-    annLabel(svg, {
-      x: x + fs * 0.85, y, 'text-anchor': 'start', 'font-size': labelFs, 'data-ann-p-right': i,
-    }, `${fmt(x)}`);
-    annLabel(svg, {
-      x: x - fs * 0.85, y, 'text-anchor': 'end', 'font-size': labelFs, 'data-ann-p-left': i,
-    }, `${fmt(W - x)}`);
-    annLabel(svg, {
-      x, y: y - fs * 0.95, 'font-size': labelFs * 0.92, 'data-ann-p-top': i,
-    }, `${fmt(y)}`);
-    annLabel(svg, {
-      x, y: y + fs * 1.45, 'font-size': labelFs * 0.92, 'data-ann-p-bottom': i,
-    }, `${fmt(H - y)}`);
+    annLabelAt(svg, field, x + fs * 0.85, y, `${fmt(x)}`, labelFs, 'start', {
+      'data-ann-p-right': i,
+    }, { maxSteps: 3 });
+    annLabelAt(svg, field, x - fs * 0.85, y, `${fmt(W - x)}`, labelFs, 'end', {
+      'data-ann-p-left': i,
+    }, { maxSteps: 3 });
+    const sideFs = labelFs * 0.92;
+    annLabelAt(svg, field, x, y - fs * 0.95, `${fmt(y)}`, sideFs, 'middle', {
+      'data-ann-p-top': i,
+    }, { maxSteps: 3 });
+    annLabelAt(svg, field, x, y + fs * 1.45, `${fmt(H - y)}`, sideFs, 'middle', {
+      'data-ann-p-bottom': i,
+    }, { maxSteps: 3 });
     if (pt.text) {
-      annLabel(svg, {
-        x, y: y + fs * 2.9,
-        'font-size': labelFs, fill: '#e6edf7', 'data-ann-p-text': i,
-      }, pt.text);
+      annLabelAt(svg, field, x, y + fs * 2.9, pt.text, labelFs, 'middle', {
+        fill: '#e6edf7', 'data-ann-p-text': i,
+      }, { maxSteps: 3 });
     }
     svg.appendChild(
       withTitle(
@@ -775,10 +919,26 @@ function renderSheets(data) {
   for (const s of data.sheets) {
     const card = document.createElement('div');
     card.className = 'sheetCard';
-
-    const svg = svgEl('svg', { viewBox: `0 0 ${s.width} ${s.length}` });
+    const unit = Math.min(s.width, s.length);
+    const margin = unit * 0.07;
+    const svg = svgEl('svg', {
+      viewBox: `${-margin} ${-margin} ${s.width + margin * 2} ${s.length + margin * 2}`,
+    });
+    const field = makeLabelField({
+      x: -margin * 0.92, y: -margin * 0.92,
+      w: s.width + margin * 1.84, h: s.length + margin * 1.84,
+    });
+    svg.appendChild(svgEl('rect', {
+      x: -margin, y: -margin,
+      width: s.width + margin * 2, height: s.length + margin * 2,
+      fill: 'transparent',
+    }));
     svg.appendChild(svgEl('rect', { x: 0, y: 0, width: s.width, height: s.length, fill: '#1b2740' }));
-    for (const p of s.placements) {
+    const maxFs = unit / 11;
+    const minInsideFs = unit / 32;
+    const badgeR = unit / 38;
+    for (let i = 0; i < s.placements.length; i++) {
+      const p = s.placements[i];
       const color = PALETTE[(s.index - 1) % PALETTE.length];
       svg.appendChild(
         svgEl('rect', {
@@ -787,24 +947,62 @@ function renderSheets(data) {
           'stroke-width': Math.min(s.width, s.length) / 300,
         })
       );
-      const fs = Math.min(s.width, s.length) / 11;
-      if (p.w > s.width * 0.3 && p.h > s.length * 0.08) {
+
+      const text = `${fmt(p.pieceW)}×${fmt(p.pieceH)}`;
+      const charW = text.length * 0.62 + 0.36;
+      const fitFs = Math.min(maxFs, (p.w * 0.84) / charW, (p.h * 0.72) / 1.45);
+      const showDims = fitFs >= minInsideFs;
+      if (showDims) {
+        const pos = placeLabel(
+          field, p.x + p.w / 2, p.y + p.h / 2, text, fitFs, 'middle',
+          { maxSteps: 0, bounds: { x: p.x, y: p.y, w: p.w, h: p.h } }
+        );
         const t = svgEl('text', {
-          x: p.x + p.w / 2, y: p.y + p.h / 2, 'text-anchor': 'middle',
-          'dominant-baseline': 'middle', fill: '#07101d', 'font-size': fs,
+          x: pos.x, y: pos.y, 'text-anchor': 'middle',
+          'dominant-baseline': 'middle', fill: '#07101d', 'font-size': fitFs,
           'font-weight': 700, 'font-family': 'Segoe UI, sans-serif',
         });
-        t.textContent = `${fmt(p.pieceW)}×${fmt(p.pieceH)}`;
+        t.textContent = text;
         svg.appendChild(t);
+      } else {
+        const r = Math.min(badgeR, Math.max(Math.min(p.w, p.h) * 0.3, unit / 90));
+        const bx = p.x + Math.min(r * 1.1, p.w / 2);
+        const by = p.y + Math.min(r * 1.1, p.h / 2);
+        svg.appendChild(
+          svgEl('circle', {
+            cx: bx, cy: by, r,
+            fill: 'rgba(7,16,29,0.82)', stroke: 'rgba(230,237,247,0.45)',
+            'stroke-width': unit / 900,
+          })
+        );
+        const badgeText = svgEl('text', {
+          x: bx, y: by, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+          'font-family': 'Segoe UI, sans-serif', 'font-weight': 700,
+          'font-size': r * 1.25, fill: '#e6edf7',
+        });
+        badgeText.textContent = String(i + 1);
+        svg.appendChild(badgeText);
+        field.addRect({ x: bx - r, y: by - r, w: r * 2, h: r * 2 });
       }
     }
-    const markLabels = $('showAnnotations').checked ? drawSheetMarks(svg, s) : [];
+    const markLabels = $('showAnnotations').checked ? drawSheetMarks(svg, s, field) : [];
     card.appendChild(svg);
 
     const cap = document.createElement('div');
     cap.className = 'sheetCap';
     cap.innerHTML = `<b>Лист ${s.index}</b> · деталей: ${s.placements.length}<br>отход ${s.wastePercent}%`;
     card.appendChild(cap);
+
+    const pieces = document.createElement('div');
+    pieces.className = 'sheetPieces';
+    pieces.innerHTML = s.placements
+      .map((p, i) => {
+        const rotated = p.rotated ? ' · поворот' : '';
+        return `<span><b>${i + 1}</b> ${fmt(p.pieceW)}×${fmt(p.pieceH)}${rotated}</span>`;
+      })
+      .join('');
+    card.appendChild(pieces);
+
     if (markLabels.length) {
       const marks = document.createElement('div');
       marks.className = 'sheetMarks';
@@ -826,27 +1024,23 @@ function sheetMarkTitle(base, mark) {
   return mark.text ? `${base}: ${mark.text}` : base;
 }
 
-function sheetLabel(group, x, y, text, fs, anchor, bounds, fill, bg) {
-  const halfW = String(text).length * fs * 0.32;
-  if (bounds) {
-    const minX = halfW + fs * 0.15;
-    const maxX = bounds.w - halfW - fs * 0.15;
-    const minY = fs * 0.6;
-    const maxY = bounds.h - fs * 0.6;
-    x = minX > maxX ? bounds.w / 2 : Math.min(Math.max(x, minX), maxX);
-    y = minY > maxY ? bounds.h / 2 : Math.min(Math.max(y, minY), maxY);
-  }
+function sheetLabel(group, field, x, y, text, fs, anchor, fill, bg, opts) {
+  const pos = placeLabel(
+    field, x, y, text, fs, anchor || 'middle', opts || { maxSteps: 2 }
+  );
   if (bg) {
+    const pad = fs * 0.18;
     group.appendChild(
       svgEl('rect', {
-        x: x - halfW - fs * 0.2, y: y - fs * 0.68,
-        width: (halfW + fs * 0.2) * 2, height: fs * 1.36,
-        rx: fs * 0.22, fill: 'rgba(7,16,29,0.78)',
+        x: pos.rect.x - pad, y: pos.rect.y - fs * 0.16,
+        width: pos.rect.w + pad * 2, height: pos.rect.h + fs * 0.32,
+        rx: fs * 0.24, fill: 'rgba(7,16,29,0.82)',
       })
     );
   }
   const t = svgEl('text', {
-    x, y, 'text-anchor': anchor || 'middle', 'dominant-baseline': 'middle',
+    x: pos.x, y: pos.y, 'text-anchor': anchor || 'middle',
+    'dominant-baseline': 'middle',
     'font-family': 'Segoe UI, sans-serif', 'font-weight': 700,
     'font-size': fs, fill: fill || '#fbcfe8', stroke: '#07101d',
     'stroke-width': fs * 0.14, 'paint-order': 'stroke',
@@ -865,14 +1059,14 @@ function segmentOffsetPoint(a, b, t, offset) {
   };
 }
 
-function sheetDimOnSegment(group, a, b, t, text, fs, bounds) {
+function sheetDimOnSegment(group, field, a, b, t, text, fs) {
   const point = segmentOffsetPoint(a, b, t, fs * 0.6);
-  sheetLabel(group, point.x, point.y, text, fs, 'middle', bounds);
+  sheetLabel(group, field, point.x, point.y, text, fs, 'middle');
 }
 
-function sheetCaption(group, a, b, text, fs, bounds) {
+function sheetCaption(group, field, a, b, text, fs) {
   const point = segmentOffsetPoint(a, b, 0.25, -fs * 1.6);
-  sheetLabel(group, point.x, point.y, text, fs, 'middle', bounds, '#e6edf7', true);
+  sheetLabel(group, field, point.x, point.y, text, fs, 'middle', '#e6edf7', true);
 }
 
 function lineEdgeDims(p, a, b) {
@@ -901,7 +1095,7 @@ function sheetPointGuides(group, p, c, color, width, dash) {
   return segments;
 }
 
-function drawSheetMarks(svg, sheet) {
+function drawSheetMarks(svg, sheet, field) {
   const eps = Math.max(0.5, (sheet.width + sheet.length) * 0.0001);
   const unit = Math.min(sheet.width, sheet.length);
   const lineW = 1.6;
@@ -909,13 +1103,13 @@ function drawSheetMarks(svg, sheet) {
   const dotR = unit / 55;
   const group = svgEl('g', { 'pointer-events': 'none' });
   const labels = new Set();
-  const bounds = { w: sheet.width, h: sheet.length };
 
   for (const p of sheet.placements) {
     const x0 = p.wallX;
     const x1 = p.wallX + p.pieceW;
     const y0 = p.wallY;
     const y1 = p.wallY + p.pieceH;
+    const fs = Math.max(unit / 36, Math.min(unit / 20, Math.min(p.w, p.h) * 0.18));
 
     for (const mark of annotations.v) {
       if (mark.pos < x0 - eps || mark.pos > x1 + eps) continue;
@@ -933,13 +1127,12 @@ function drawSheetMarks(svg, sheet) {
           sheetMarkTitle('Вертикальная пометка', mark)
         )
       );
-      const fs = unit / 20;
       const dims = lineEdgeDims(p, a, b);
       if (dims.d1 > eps && dims.d2 > eps) {
-        sheetDimOnSegment(group, a, b, 0.2, fmt(dims.d1), fs, bounds);
-        sheetDimOnSegment(group, a, b, 0.8, fmt(dims.d2), fs, bounds);
+        sheetDimOnSegment(group, field, a, b, 0.2, fmt(dims.d1), fs);
+        sheetDimOnSegment(group, field, a, b, 0.8, fmt(dims.d2), fs);
       }
-      if (mark.text) sheetCaption(group, a, b, mark.text, fs, bounds);
+      if (mark.text) sheetCaption(group, field, a, b, mark.text, fs);
     }
 
     for (const mark of annotations.h) {
@@ -958,13 +1151,12 @@ function drawSheetMarks(svg, sheet) {
           sheetMarkTitle('Горизонтальная пометка', mark)
         )
       );
-      const fs = unit / 20;
       const dims = lineEdgeDims(p, a, b);
       if (dims.d1 > eps && dims.d2 > eps) {
-        sheetDimOnSegment(group, a, b, 0.2, fmt(dims.d1), fs, bounds);
-        sheetDimOnSegment(group, a, b, 0.8, fmt(dims.d2), fs, bounds);
+        sheetDimOnSegment(group, field, a, b, 0.2, fmt(dims.d1), fs);
+        sheetDimOnSegment(group, field, a, b, 0.8, fmt(dims.d2), fs);
       }
-      if (mark.text) sheetCaption(group, a, b, mark.text, fs, bounds);
+      if (mark.text) sheetCaption(group, field, a, b, mark.text, fs);
     }
 
     for (const mark of annotations.p) {
@@ -974,15 +1166,14 @@ function drawSheetMarks(svg, sheet) {
       const lx = Math.min(Math.max(mark.x - x0, 0), p.pieceW);
       const ly = Math.min(Math.max(mark.y - y0, 0), p.pieceH);
       const c = mapPiecePoint(p, lx, ly);
-      const fs = unit / 20;
       const segments = sheetPointGuides(group, p, c, ANN_COLOR, 1, '4 3');
       const values = [c.x - p.x, p.x + p.w - c.x, c.y - p.y, p.y + p.h - c.y];
       segments.forEach(([a, b], idx) => {
         if (values[idx] <= eps) return;
-        sheetDimOnSegment(group, a, b, 0.5, fmt(values[idx]), fs, bounds);
+        sheetDimOnSegment(group, field, a, b, 0.5, fmt(values[idx]), fs);
       });
       if (mark.text) {
-        sheetLabel(group, c.x, c.y + fs * 2.5, mark.text, fs, 'middle', bounds, '#e6edf7', true);
+        sheetLabel(group, field, c.x, c.y + fs * 2.5, mark.text, fs, 'middle', '#e6edf7', true);
       }
       group.appendChild(
         withTitle(
