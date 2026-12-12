@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Раскрой гипсокартона</title>
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=10" />
   </head>
   <body>
     <div class="app">
@@ -86,6 +86,25 @@
           </section>
 
           <section class="block">
+            <h2>Саморезы</h2>
+            <div class="grid">
+              <label>
+                <span>Расстояние между саморезами, мм</span>
+                <input id="screwSpacing" type="number" min="20" step="10" value="250" />
+              </label>
+              <label>
+                <span>Вес одного, г (необязательно)</span>
+                <input id="screwWeight" type="number" min="0" step="0.1" placeholder="например 1,2" />
+              </label>
+            </div>
+            <p class="hint">
+              Один ряд на каждый лист, примыкающий к профилю. Если на стойке
+              стыкуются два листа — два ряда. В ряду минимум 2 самореза,
+              далее через заданный шаг.
+            </p>
+          </section>
+
+          <section class="block">
             <h2>Точность расчёта</h2>
             <label class="full">
               <span>Округлять размеры до, мм</span>
@@ -121,7 +140,25 @@
           <label class="switch"><input id="showFrame" type="checkbox" checked /><span>Показывать каркас</span></label>
           <label class="switch"><input id="showLabels" type="checkbox" checked /><span>Показывать размеры</span></label>
           <label class="switch"><input id="showStudDims" type="checkbox" checked /><span>Расстояния между стойками</span></label>
+          <label class="switch"><input id="showAnnotations" type="checkbox" checked /><span>Показывать пометки</span></label>
         </div>
+
+        <section class="block">
+          <h2>Пометки на схеме</h2>
+          <div class="chips" id="annTools">
+            <button type="button" data-add="v">＋ Вертикальная линия</button>
+            <button type="button" data-add="h">＋ Горизонтальная линия</button>
+            <button type="button" data-add="p">＋ Точка</button>
+            <button type="button" data-add="clear">Очистить пометки</button>
+          </div>
+          <p class="hint">
+            Нажмите кнопку, затем кликните по схеме — линия или точка встанет в это место.
+            На пометках показано расстояние от краёв. Пометку можно перетаскивать,
+            двойным кликом задать точное положение, правым кликом — открыть меню
+            (позиция, подпись, удаление). На телефоне меню открывается тапом по пометке
+            или удержанием. На расчёт пометки не влияют.
+          </p>
+        </section>
 
         <section class="block" id="historyBlock" style="display: none">
           <h2>Прошлые расчёты</h2>
@@ -143,7 +180,9 @@
           </div>
           <p class="hint">
             Двойной клик по пустому месту на стене — добавить стойку. Стойку можно перетащить мышью,
-            двойным кликом задать точную позицию, правым кликом — удалить. Клик по размеру пролёта сверху — изменить расстояние.
+            двойным кликом задать точную позицию, правым кликом — открыть меню (позиция, удаление).
+            Клик по размеру пролёта сверху — изменить расстояние. На телефоне: двойной тап по пустому
+            месту — добавить стойку, удержание на стойке или пометке — меню.
           </p>
         </section>
 
@@ -152,14 +191,30 @@
           <div class="cutList" id="cutList"></div>
         </section>
 
+        <section class="card" id="screwsCard">
+          <div class="cardHead"><h2>Саморезы</h2></div>
+          <div class="screwGrid" id="screws"></div>
+          <p class="hint" id="screwsHint"></p>
+        </section>
+
         <section class="card" id="sheetsCard">
           <div class="cardHead"><h2>Раскрой листов</h2></div>
           <div class="sheets" id="sheets"></div>
+          <p class="hint">
+            Розовые линии и точки — пометки со схемы стены, перенесённые на заготовки.
+            Цифры у пометок — расстояния от краёв этой заготовки. Подпись пометки видна
+            во всплывающей подсказке и под листом.
+          </p>
         </section>
 
         <section class="warnings" id="warnings"></section>
       </main>
     </div>
-    <script src="/app.js"></script>
+    <div class="annMenu" id="annMenu" hidden>
+      <button type="button" data-ann-action="position">Позиция…</button>
+      <button type="button" data-ann-action="text">Подпись…</button>
+      <button type="button" data-ann-action="delete">Удалить</button>
+    </div>
+    <script src="/app.js?v=10"></script>
   </body>
 </html>

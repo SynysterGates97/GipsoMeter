@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { calculate } = require('./lib/optimizer');
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 12502;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const MIME = {
@@ -72,7 +72,10 @@ const server = http.createServer((req, res) => {
       return;
     }
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-store',
+    });
     res.end(data);
   });
 });
